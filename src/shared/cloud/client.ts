@@ -475,7 +475,49 @@ export class CloudClient {
     await this.body(remove('removeDevice', path));
   }
 
+  /**
+   * Ask a device to install `version`, the one it reports as `available` (the app API, Updating
+   * a device). The cloud relays the request, and answers with the device once the device has
+   * answered: its install waits for a state that it judges safe, or is under way. Asked again,
+   * it answers as it did, so the request needs no Idempotency-Key.
+   */
+  async installUpdate(homeId: string, deviceId: string, version: string): Promise<App.Device> {
+    return this.updateRequest('installUpdate', homeId, deviceId, { version });
+  }
+
+  /** Cancel the install of `version` while it waits; once started, it can no longer be
+   *  cancelled (`update_in_progress`). */
+  async cancelUpdate(homeId: string, deviceId: string, version: string): Promise<App.Device> {
+    return this.updateRequest('cancelUpdate', homeId, deviceId, { version });
+  }
+
+  /** Turn a device's automatic updates on or off, move it to another of its channels, or both. */
+  async configureUpdates(
+    homeId: string,
+    deviceId: string,
+    changes: Changes<App.UpdateConfigureRequest>,
+  ): Promise<App.Device> {
+    return this.updateRequest('configureUpdates', homeId, deviceId, changes);
+  }
+
   // How every request goes.
+
+  /** One of a device's update requests, the custom method `method` (AIP-136). */
+  private updateRequest(
+    method: 'installUpdate' | 'cancelUpdate' | 'configureUpdates',
+    homeId: string,
+    deviceId: string,
+    json: App.UpdateVersionRequest | Changes<App.UpdateConfigureRequest>,
+  ): Promise<App.Device> {
+    return this.body({
+      operation: method,
+      method: 'POST',
+      path: `${API}/homes/${segment(homeId)}/devices/${segment(deviceId)}:${method}`,
+      json,
+      success: [200],
+      answer: 'device',
+    });
+  }
 
   private list(operation: string, path: string, page: PageRequest) {
     return {

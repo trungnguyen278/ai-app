@@ -5,7 +5,24 @@ export { FetchTransport } from './adapters/fetch';
 export type { Person, ProviderSignIn } from './adapters/simulated/accounts';
 export { SimulatedCloud } from './adapters/simulated/cloud';
 export type { SimulatedOptions } from './adapters/simulated/cloud';
-export type { Description as DeviceDescription } from './adapters/simulated/model';
+export type { HelloAnswer } from './adapters/simulated/devices';
+export type {
+  ChannelFile,
+  Description as DeviceDescription,
+  DeviceSession,
+  Hello as DeviceHello,
+  InstallReport,
+  Release,
+  UpdateAnswer,
+  UpdateReport,
+  UpdateRequest,
+} from './adapters/simulated/model';
+export {
+  LINK as SIMULATED_LINK,
+  nextVersion,
+  SimulatedUpdater,
+} from './adapters/simulated/updater';
+export type { DeviceCloud, SimulatedUpdaterOptions } from './adapters/simulated/updater';
 export type { PublicJwk } from './adapters/simulated/registration';
 export { CloudClient, SignInClient } from './client';
 export type {

@@ -4,20 +4,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useCloud } from '@/src/account';
-import { everyPage, Refused } from '@/src/shared/cloud';
+import { everyPage, Refused, type Changes } from '@/src/shared/cloud';
 import type { App } from '@/src/shared/protocols';
 
 import { devicesOf } from '../domain/keys';
 
-/** A device that a screen waits for, such as one just set up: the devices are read again every
- * `interval` seconds until it is online. */
-export interface Arrival {
-  deviceId: string;
+/** What a screen waits for in a home's devices, such as a device just set up to come online, or
+ *  an update to end: the devices are read again every `interval` seconds while `waits` says so
+ *  of them as last read, or, before they are, of none. */
+export interface Watch {
   interval: number;
+  waits: (devices: App.Device[] | undefined) => boolean;
 }
 
 /** The devices of a home, every page of them, in the cloud's order. */
-export function useDevices(homeId: string, arrival?: Arrival) {
+export function useDevices(homeId: string, watch?: Watch) {
   const cloud = useCloud();
   return useQuery({
     queryKey: devicesOf(homeId),
@@ -27,10 +28,7 @@ export function useDevices(homeId: string, arrival?: Arrival) {
         (page) => page.devices,
       ),
     refetchInterval: (query) =>
-      arrival === undefined ||
-      query.state.data?.some((device) => device.id === arrival.deviceId && device.connected)
-        ? false
-        : arrival.interval * 1000,
+      watch?.waits(query.state.data) === true ? watch.interval * 1000 : false,
   });
 }
 
@@ -89,6 +87,41 @@ export function useRemoveDevice(homeId: string) {
         if (!(error instanceof Refused && error.status === 404)) throw error;
       }
     },
+    onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
+  });
+}
+
+/** One of the requests that ask a device about its updates (the app API, Updating a device). */
+export type UpdateRequest =
+  | { action: 'install'; version: string }
+  | { action: 'cancel'; version: string }
+  | { action: 'configure'; changes: Changes<App.UpdateConfigureRequest> };
+
+/**
+ * Ask a device about its updates: the cloud relays the request, and answers with the device as
+ * the device's answer leaves it, which goes into the cache at once. The devices are read again
+ * either way: after a refusal, which the device made on what it now reports, or no answer, which
+ * may hide one that came (the app API, Updating a device). Nothing is sent again by itself: the
+ * requests take no Idempotency-Key.
+ */
+export function useUpdateRequest(homeId: string, deviceId: string) {
+  const cloud = useCloud();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (request: UpdateRequest) => {
+      switch (request.action) {
+        case 'install':
+          return cloud.installUpdate(homeId, deviceId, request.version);
+        case 'cancel':
+          return cloud.cancelUpdate(homeId, deviceId, request.version);
+        case 'configure':
+          return cloud.configureUpdates(homeId, deviceId, request.changes);
+      }
+    },
+    onSuccess: (answered) =>
+      queries.setQueryData<App.Device[]>(devicesOf(homeId), (devices) =>
+        devices?.map((each) => (each.id === answered.id ? answered : each)),
+      ),
     onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
   });
 }

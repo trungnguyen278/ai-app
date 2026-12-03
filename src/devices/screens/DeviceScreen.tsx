@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { mayManage, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
+import { runtimeSettings } from '@/src/shared/config';
 import {
   Button,
   haptic,
@@ -21,6 +22,7 @@ import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
 
 import { kindOf } from '../domain/kinds';
+import { following } from '../domain/updates';
 import {
   isRenamable,
   useDevices,
@@ -29,11 +31,14 @@ import {
   type Renamable,
 } from '../services/devices';
 import { useDeviceNames } from './names';
+import { RequiredUpdate, Updates } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
- * online, what it is, and, for the owner and admins, renaming it and removing it from the home.
- * Two devices may share a name: their pages tell them apart.
+ * online, an update that the cloud requires, what it is, its updates, and, for the owner and
+ * admins, renaming it and removing it from the home. Two devices may share a name: their pages
+ * tell them apart. While the device updates, or must, the page reads it again every
+ * `update_poll` seconds, to follow its install (the app API, Updating a device).
  */
 export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: string }) {
   return <OneHome homeId={homeId}>{(home) => <Device home={home} deviceId={deviceId} />}</OneHome>;
@@ -41,7 +46,12 @@ export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: s
 
 function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   const text = useText();
-  const devices = useDevices(home.id);
+  const { update_poll, channel_check } = runtimeSettings().devices;
+  const [checking, check] = useCheck(channel_check);
+  const devices = useDevices(home.id, {
+    interval: update_poll,
+    waits: (devices) => checking || following(devices?.find((each) => each.id === deviceId)),
+  });
   if (devices.isPending) {
     return (
       <Screen style={styles.page}>
@@ -74,10 +84,36 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       </Screen>
     );
   }
-  return <DeviceView home={home} device={device} />;
+  return <DeviceView home={home} device={device} checking={checking} onChannel={check} />;
 }
 
-function DeviceView({ home, device }: { home: App.Home; device: App.Device }) {
+/**
+ * A while of `seconds` after each `check`, a new one starting it again: while the device reads
+ * the channel that it was moved to, which it does once it has answered (the cloud link 3.9,
+ * Update requests), so that the page shows what that channel offers.
+ */
+function useCheck(seconds: number): [boolean, () => void] {
+  const [started, setStarted] = useState(0);
+  const [ended, setEnded] = useState(0);
+  useEffect(() => {
+    if (started === ended) return;
+    const timer = setTimeout(() => setEnded(started), seconds * 1000);
+    return () => clearTimeout(timer);
+  }, [started, ended, seconds]);
+  return [started !== ended, () => setStarted((count) => count + 1)];
+}
+
+function DeviceView({
+  home,
+  device,
+  checking,
+  onChannel,
+}: {
+  home: App.Home;
+  device: App.Device;
+  checking: boolean;
+  onChannel: () => void;
+}) {
   const text = useText();
   const nameOf = useDeviceNames();
   const manages = mayManage(home.role);
@@ -92,7 +128,9 @@ function DeviceView({ home, device }: { home: App.Home; device: App.Device }) {
         )}
         <Text ink="textMuted">{text(device.connected ? 'devices.online' : 'devices.offline')}</Text>
       </View>
+      {device.update?.required === true && <RequiredUpdate device={device} name={name} />}
       <About device={device} />
+      <Updates home={home} device={device} name={name} checking={checking} onChannel={onChannel} />
       {manages && <Remove home={home} device={device} name={name} />}
     </Screen>
   );

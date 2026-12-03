@@ -30,6 +30,7 @@ export interface SimulatedSettings {
   server: string;
   challenge_lifetime: number;
   devices_per_home: number;
+  device_answer_timeout: number;
   nonce_rate: Rate;
   invitation_rate: Rate;
   challenge_rate: Rate;

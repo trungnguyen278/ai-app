@@ -19,6 +19,11 @@ export const PROBLEMS = [
   'device_taken',
   'device_limit_reached',
   'etag_mismatch',
+  'device_not_connected',
+  'device_unsupported',
+  'update_unavailable',
+  'update_in_progress',
+  'unknown_channel',
 ] as const;
 export type ProblemCode = (typeof PROBLEMS)[number];
 

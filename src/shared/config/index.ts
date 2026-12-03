@@ -53,6 +53,10 @@ export interface SetupSettings {
 export interface SimulatedSetupSettings {
   /** How many devices are in set-up. */
   devices: number;
+  /** Seconds that each step of their installs takes. */
+  update_step: number;
+  /** The release notes of the updates that the studio publishes. */
+  release_notes: string;
   /** The networks they see. */
   networks: {
     ssid: string;
@@ -63,6 +67,14 @@ export interface SimulatedSetupSettings {
   }[];
 }
 
+/** How the app shows a home's devices (config/base.toml, [devices]). */
+export interface DevicesSettings {
+  /** Seconds between reads of a device whose page shows it updating, or required to update. */
+  update_poll: number;
+  /** Seconds that a device's page reads it again after its channel changes. */
+  channel_check: number;
+}
+
 /** The settings app.config.ts puts in Expo's `extra`, from config/. */
 export interface RuntimeSettings {
   /** Whether the studio can be opened (ADR-0003): in the development app only. */
@@ -71,6 +83,7 @@ export interface RuntimeSettings {
   session: SessionSettings;
   queries: QueriesSettings;
   setup: SetupSettings;
+  devices: DevicesSettings;
   /** How the app reaches ai-cloud (ADR-0004). */
   cloud: CloudSettings;
 }

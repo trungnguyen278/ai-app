@@ -33,16 +33,7 @@ import {
   type IdTokenClaims,
   type Session,
 } from './model';
-import {
-  checkedForm,
-  empty,
-  json,
-  oauthError,
-  problem,
-  tagged,
-  typed,
-  type Incoming,
-} from './wire';
+import { checkedForm, empty, json, oauthError, problem, typed, type Incoming } from './wire';
 
 // The one phone the simulated cloud serves: every nonce counts against it (SEC-15).
 const PHONE = 'phone';
@@ -305,7 +296,7 @@ export function deleteAccount(context: Context, request: Incoming): CloudRespons
 }
 
 function accountAnswer(account: Account): CloudResponse {
-  return tagged({
+  return json({
     id: account.id,
     display_name: account.displayName,
     ...(account.email === undefined ? {} : { email: account.email }),

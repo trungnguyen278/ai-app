@@ -316,10 +316,14 @@ describe('adding a device', () => {
     const later: { arrive?: () => void } = {};
     let cloud: DeviceServer | undefined;
     const reach = (): DeviceServer => ({
-      connectDevice: (key, hello) => {
-        later.arrive = () => cloud?.connectDevice(key, hello);
-        return true;
+      connectDevice: (key, hello, session) => {
+        later.arrive = () => cloud?.connectDevice(key, hello, session);
+        return 'hello';
       },
+      reportUpdate: (key, update) => cloud?.reportUpdate(key, update),
+      channelFile: (channel) => cloud?.channelFile(channel),
+      publishChannel: (file) => cloud?.publishChannel(file),
+      setLowest: (kind, model, software) => cloud?.setLowest(kind, model, software),
     });
     const made = await world({ devices: [{ joined: 'Quán cà phê', reach }] });
     cloud = made.cloud;

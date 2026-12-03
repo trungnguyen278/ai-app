@@ -7,6 +7,7 @@ import {
   type CloudRequest,
   type CloudResponse,
   type Method,
+  type SimulatedOptions,
   type SimulatedSettings,
 } from '@/src/shared/cloud';
 
@@ -26,11 +27,12 @@ interface Options {
 }
 
 /** A simulated cloud, its clock, and requests to it as the app sends them. */
-export function setUp(settings: Partial<SimulatedSettings> = {}) {
+export function setUp(settings: Partial<SimulatedSettings> = {}, options: SimulatedOptions = {}) {
   let now = START;
   let keys = 0;
   const cloud = new SimulatedCloud({ ...SETTINGS, ...settings }, [CLOUD.client_id], {
     clock: () => now,
+    ...options,
   });
 
   async function send(method: Method, target: string, options: Options = {}) {

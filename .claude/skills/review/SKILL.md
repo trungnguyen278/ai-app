@@ -55,6 +55,7 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 - What a device sends cannot grow the app's memory: a fragment while nothing is asked ends the session before it is kept, and a message being joined takes the length it announced, checked first, however many fragments come. Fragments without data once piled up without end.
 - What is hashed or sealed is the exact bytes sent: set-up's context hashes both hellos as written. An example made by another JSON encoder, such as Python's spaced one, replays at the level of its parts, not of a whole session.
 - A change makes the cache read again everything it touches at the cloud, the effects the protocol names included: removing or demoting a person revokes their invitations. It does so whatever the answer, since a lost answer may hide a change made.
+- A request that the device carries out after it answers, such as a channel change, whose file the device reads next, is followed by reads for a while: one read after the answer shows the state before (ai-app#38's review). What a device does also depends on its protocol's version: a required update installs by itself whatever the device's settings only from the cloud link 3.9, which the app sees by `actions`.
 
 ### Security and privacy
 
@@ -90,6 +91,7 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 - A change sent with its etag that the cloud refuses as stale (`Refused.stale`, `etag_mismatch`) keeps what the person typed, and says that someone changed it meanwhile. A component keyed by the ETag would forget both.
 - Changes to one thing sent with its etag, such as a person's name and role, go one at a time: a second sent while the first is under way carries the same ETag, and is refused as stale, as if someone else had changed it.
 - A choice the cloud makes, such as a role, shows the option chosen while the cloud is asked, then what the cloud has: after a refusal, never the option refused.
+- One mutation behind several controls tracks only its latest request: while one is under way, the others are disabled, or a second request hides the first one's busy state. The Automatic updates switch stayed open while a channel change was asked (2026-12-03).
 - A text has a key for each use: a state shown and a button to press are two keys (`setup.simulated.state.open`, `setup.simulated.open`), even where their English words are the same, as their translations need not be.
 - A group of radio buttons is a `radiogroup` that is not an element of its own: an `accessible` container would hide its options from screen readers.
 
@@ -101,6 +103,8 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 - Protocol exchanges are tested against ai-platform's examples, and against a simulated device.
 - A fake keeps to its port's contract as the real adapter will: a fake link that skipped the listener of a link already ended hid a listener left installed. A rule that no session can reach today, such as a long message after the one that opens the channel, is tested on the unit that holds it, the `Conversation`.
 - No fixed sleeps to wait for readiness: wait for the condition, with a timeout.
+- A negative assertion by name (`queryByRole(…, { name })` is null) passes when the name never matches, as a label with an isolated value never matches plain text: name it with the same matcher that a positive assertion in the file uses and passes. Three such checks of an Install button that the page did show passed (2026-12-03).
+- Work that a simulated device schedules runs: a test that only reads its state misses a clock that never starts. The simulated device's installs, which a notice or a channel change chose, never began, until a test passed the time and looked (2026-12-03).
 - A test of time grows its input, with a budget at each size. Jest cannot stop synchronous code at its timeout: code that took the square of the length would hang on a large input alone, where it fails at a small one among growing sizes.
 - A time reads the same on every machine: the tests run in UTC (`jest.config.js`), and the simulated cloud takes a clock.
 - Invisible characters in source, such as MF2's isolating marks (U+2066 to U+2069), are written as escapes, which a reviewer can see. Some editing tools write the character itself: check the file's bytes.
@@ -112,6 +116,7 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 - A timer left running keeps Jest's worker alive, and Jest kills it: "A worker process has failed to exit gracefully". TanStack Query's gc timers did, 5 minutes by default where it sees a window, as under jest-expo. `tests/setup.ts` gives every cache that `newQueryClient` makes a gcTime of Infinity, and a test that makes a `QueryClient` of its own does the same. Such a timer is found with Node's `async_hooks`: the `Timeout`s created and not destroyed once the file's tests end, with their stacks.
 - An error that the runtime throws, such as `TextDecoder`'s with `fatal`, can be of another realm's class under Jest: `instanceof TypeError` was false there, and a header that was no UTF-8 failed the simulated cloud instead of being refused. Catch such a call alone, without testing the class, as `readMessage` does.
 - What a screen reader hears is tested on each platform, with `jest.replaceProperty(Platform, 'OS', …)`, restored after each test (`jest.restoreAllMocks`). A test that renders again uses `rerender`, which keeps `renderScreen`'s providers.
+- A test that says the page reads again counts the reads that its transport answers: what the page shows after a request is also the request's answer, so it passes when no read is sent. A test that says the page does not read waits past an interval on real timers and finds the count unchanged (ai-app#38's review).
 
 ### Types
 

@@ -115,15 +115,33 @@ test.each([
 
 test('the components page shows a button of every weight and state', async () => {
   await renderScreen(<ComponentsScreen />);
-  // Primary, secondary, plain, danger, disabled, busy, the one that toggles busy, and the four
-  // that bring notices.
-  expect(screen.getAllByRole('button')).toHaveLength(11);
+  // Primary, secondary, plain, danger, disabled, busy, the one that toggles busy, the four that
+  // bring notices, and the one that moves the progress bar.
+  expect(screen.getAllByRole('button')).toHaveLength(12);
   expect(screen.getByRole('button', { name: 'Remove from the home' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Not available' })).toBeDisabled();
-  expect(screen.queryByRole('progressbar')).toBeNull();
+  // Only the sample progress bar, until a button is busy.
+  expect(screen.getAllByRole('progressbar')).toHaveLength(1);
   await fireEvent.press(screen.getByRole('button', { name: 'Start or stop it' }));
   expect(screen.getByRole('button', { name: 'Connecting' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Connecting' })).toBeBusy();
+});
+
+test('the components page shows a switch, busy with the buttons, and a progress bar that moves', async () => {
+  await renderScreen(<ComponentsScreen />);
+  const quiet = () => screen.getByRole('switch', { name: 'Quiet at night' });
+  expect(quiet()).toBeChecked();
+  await fireEvent.press(quiet());
+  expect(quiet()).not.toBeChecked();
+  expect(screen.getByRole('switch', { name: 'Not available' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Start or stop it' }));
+  expect(quiet()).toBeBusy();
+  const bar = () => screen.getByRole('progressbar', { name: 'Downloading an update' });
+  expect(bar()).toHaveAccessibilityValue({ now: 25 });
+  for (const now of [50, 75, 100, 0]) {
+    await fireEvent.press(screen.getByRole('button', { name: 'Advance' }));
+    expect(bar()).toHaveAccessibilityValue({ now });
+  }
 });
 
 test('the components page shows a choice to make, busy with the buttons, and one not available', async () => {

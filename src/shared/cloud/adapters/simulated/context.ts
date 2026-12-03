@@ -46,6 +46,8 @@ export interface Context {
   readonly clientIds: readonly string[];
   readonly random: Random;
   readonly ids: Uuids;
+  /** Waits `seconds`, or until `signal` aborts. */
+  readonly sleep: (seconds: number, signal?: AbortSignal) => Promise<void>;
   /** When the request is served, in milliseconds. */
   readonly now: number;
 }

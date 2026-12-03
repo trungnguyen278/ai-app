@@ -21,6 +21,8 @@ export type { NoticeProps } from './components/Notice';
 export type { NoticeRole } from './announce';
 export { Press } from './components/Press';
 export type { PressProps } from './components/Press';
+export { Progress } from './components/Progress';
+export type { ProgressProps } from './components/Progress';
 export { Pulse } from './components/Pulse';
 export type { PulseProps } from './components/Pulse';
 export { QrCode } from './components/QrCode';
@@ -29,6 +31,8 @@ export { Screen } from './components/Screen';
 export type { ScreenProps } from './components/Screen';
 export { Skeleton } from './components/Skeleton';
 export type { SkeletonProps } from './components/Skeleton';
+export { Switch } from './components/Switch';
+export type { SwitchProps } from './components/Switch';
 export { Text } from './components/Text';
 export type { Ink, TextProps } from './components/Text';
 export { TextField } from './components/TextField';
@@ -44,6 +48,7 @@ export {
   GUTTER,
   HERO,
   MARK,
+  PROGRESS,
   RADIUS,
   RING_WIDTH,
   SPACE,

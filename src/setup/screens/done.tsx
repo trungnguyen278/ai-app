@@ -118,7 +118,10 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
   const text = useText();
   const nameOf = useDeviceNames();
   const { online_poll, online_timeout } = runtimeSettings().setup;
-  const devices = useDevices(home.id, { deviceId: device.id, interval: online_poll });
+  const devices = useDevices(home.id, {
+    interval: online_poll,
+    waits: (devices) => devices?.some((each) => each.id === device.id && each.connected) !== true,
+  });
   const now = devices.data?.find((each) => each.id === device.id) ?? device;
   const name = nameOf(now);
   const online = now.connected === true;

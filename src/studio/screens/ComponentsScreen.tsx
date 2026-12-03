@@ -9,9 +9,11 @@ import {
   CODE_SIZE,
   Notice,
   Press,
+  Progress,
   QrCode,
   Screen,
   SPACE,
+  Switch,
   Text,
   TextField,
 } from '@/src/shared/design';
@@ -35,6 +37,8 @@ export function ComponentsScreen() {
   // A failure that says one thing, then another; and news.
   const [failure, setFailure] = useState<'first' | 'second'>();
   const [news, setNews] = useState(false);
+  const [quiet, setQuiet] = useState(true);
+  const [percent, setPercent] = useState(PROGRESS_STEP);
   const nothing = () => {};
   const speaking = SPEAKING.map((value) => ({
     value,
@@ -111,7 +115,30 @@ export function ComponentsScreen() {
           onChange={nothing}
           disabled
         />
+        <Switch
+          label={text('studio.components.switch')}
+          detail={text('studio.components.switch.detail')}
+          value={quiet}
+          onChange={setQuiet}
+          busy={busy}
+        />
+        <Switch
+          label={text('studio.components.disabled')}
+          value={false}
+          onChange={nothing}
+          disabled
+        />
       </View>
+      <Section title={text('studio.components.progress')}>
+        <View style={styles.buttons}>
+          <Progress percent={percent} label={text('studio.components.progress.label')} />
+          <Button
+            variant="secondary"
+            label={text('studio.components.progress.advance')}
+            onPress={() => setPercent((now) => (now >= 100 ? 0 : now + PROGRESS_STEP))}
+          />
+        </View>
+      </Section>
       <Section title={text('studio.components.notices')}>
         <View style={styles.buttons}>
           <Button
@@ -164,6 +191,9 @@ export function ComponentsScreen() {
     </Screen>
   );
 }
+
+// How far the sample progress bar moves at each press, in percent.
+const PROGRESS_STEP = 25;
 
 // An invitation's link, as long as a real one, to a cloud and with a code that do not exist.
 const SAMPLE_LINK = 'https://cloud.example/join#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';

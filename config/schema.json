@@ -3,7 +3,7 @@
   "title": "The app's configuration, once merged (config/base.toml)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["app", "studio", "sign_in", "session", "queries", "setup", "cloud"],
+  "required": ["app", "studio", "sign_in", "session", "queries", "setup", "devices", "cloud"],
   "properties": {
     "sign_in": {
       "type": "object",
@@ -64,9 +64,16 @@
         "simulated": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["devices", "networks"],
+          "required": ["devices", "update_step", "release_notes", "networks"],
           "properties": {
             "devices": { "type": "integer", "minimum": 0 },
+            "update_step": { "type": "number", "exclusiveMinimum": 0 },
+            "release_notes": {
+              "description": "As the app API's $defs/update_state, notes",
+              "type": "string",
+              "pattern": "^https://[!-~]+$",
+              "maxLength": 2048
+            },
             "networks": {
               "type": "array",
               "items": {
@@ -84,6 +91,15 @@
             }
           }
         }
+      }
+    },
+    "devices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["update_poll", "channel_check"],
+      "properties": {
+        "update_poll": { "type": "number", "exclusiveMinimum": 0 },
+        "channel_check": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "app": {
@@ -171,6 +187,7 @@
             "server",
             "challenge_lifetime",
             "devices_per_home",
+            "device_answer_timeout",
             "nonce_rate",
             "invitation_rate",
             "challenge_rate"
@@ -215,6 +232,7 @@
               "maximum": 3600
             },
             "devices_per_home": { "$ref": "#/$defs/count" },
+            "device_answer_timeout": { "$ref": "#/$defs/seconds" },
             "nonce_rate": { "$ref": "#/$defs/rate" },
             "invitation_rate": { "$ref": "#/$defs/rate" },
             "challenge_rate": { "$ref": "#/$defs/rate" }

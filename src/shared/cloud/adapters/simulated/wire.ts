@@ -35,6 +35,7 @@ const PHRASES: Readonly<Record<number, string>> = {
   415: 'Unsupported Media Type',
   422: 'Unprocessable Content',
   429: 'Too Many Requests',
+  504: 'Gateway Timeout',
 };
 
 /** The problems with a type of their own: their status and title, as ai-cloud gives them. */
@@ -54,6 +55,11 @@ const TYPED: Readonly<Record<ProblemCode, [number, string]>> = {
   device_taken: [409, 'Device taken'],
   device_limit_reached: [409, 'Device limit reached'],
   etag_mismatch: [409, 'Etag mismatch'],
+  device_not_connected: [409, 'Device not connected'],
+  device_unsupported: [409, 'Device unsupported'],
+  update_unavailable: [409, 'Update unavailable'],
+  update_in_progress: [409, 'Update in progress'],
+  unknown_channel: [409, 'Unknown channel'],
 };
 
 /** An answer, thrown from where a request is refused to where it is answered. */
@@ -75,11 +81,6 @@ export function json(
     headers: { 'content-type': JSON_TYPE, ...NO_STORE, ...headers },
     body: encoded(body),
   };
-}
-
-/** A JSON answer about something with an ETag, which its header carries too. */
-export function tagged<T extends { etag: string }>(body: T, status = 200): CloudResponse {
-  return json(body, status, { etag: body.etag });
 }
 
 /** An answer with no body. */

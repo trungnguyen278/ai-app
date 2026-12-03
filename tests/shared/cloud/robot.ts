@@ -5,12 +5,17 @@
 import { p256 } from '@noble/curves/nist.js';
 
 import { base64url } from '@/src/shared/bytes';
-import type { DeviceDescription, PublicJwk } from '@/src/shared/cloud';
+import type { DeviceHello, PublicJwk } from '@/src/shared/cloud';
 
 type Fields = Record<string, unknown>;
 
 /** What the robot of ai-platform's examples says it is (examples/devices.json). */
-export const HELLO: DeviceDescription = { kind: 'robot', model: 'concept-v0', software: '0.4.0' };
+export const HELLO: DeviceHello = {
+  kind: 'robot',
+  model: 'concept-v0',
+  software: '0.4.0',
+  link: '3.9',
+};
 
 export class Robot {
   readonly key: PublicJwk;
