@@ -17,7 +17,9 @@ import {
   type CloudResponse,
   type CloudSettings,
   type Credentials,
+  type DeviceSession,
   type Transport,
+  type UpdateRequest,
 } from '@/src/shared/cloud';
 import { MAX_BODY } from '@/src/shared/cloud/http';
 import { ProtocolError } from '@/src/shared/protocols';
@@ -478,10 +480,12 @@ test('a device is added with a challenge, taken back, read, renamed with its ETa
     client.updateDevice(home.id, ROBOT, { name: 'Bo' }, first.device.etag!),
   )) as Refused;
   expect([stale.status, stale.stale]).toEqual([409, true]);
-  expect(cloud.connectDevice(robot.key, HELLO)).toBe(true);
+  expect(cloud.connectDevice(robot.key, HELLO)).toBe('hello');
   expect(await client.device(home.id, ROBOT)).toMatchObject({
     name: 'Bi',
-    ...HELLO,
+    kind: HELLO.kind,
+    model: HELLO.model,
+    software: HELLO.software,
     connected: true,
     etag: 'W/"2"',
   });
@@ -493,7 +497,7 @@ test('a device is added with a challenge, taken back, read, renamed with its ETa
   await client.removeDevice(home.id, ROBOT);
   const gone = (await refusal(client.device(home.id, ROBOT))) as Refused;
   expect(gone.status).toBe(404);
-  expect(cloud.connectDevice(robot.key, HELLO)).toBe(false);
+  expect(cloud.connectDevice(robot.key, HELLO)).toBe('invalid_client');
 });
 
 test('a registration whose answer was lost is sent again with its key, and gets the first answer', async () => {
@@ -541,4 +545,63 @@ test("a device's refusals: a registration that does not verify, a device taken, 
   const role = (await refusal(member.createDeviceChallenge(home.id))) as Refused;
   expect([role.status, role.is('role_required')]).toEqual([403, true]);
   expect((await member.devices(home.id)).devices.map((device) => device.id)).toEqual([ROBOT]);
+});
+
+test("a device's update requests: their paths and bodies, the device as it answers, and its refusals", async () => {
+  const { person, spy, cloud } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  const robot = new Robot(ROBOT);
+  await client.registerDevice(home.id, {
+    registration: await registration(client, home.id, robot),
+  });
+  const asked: UpdateRequest[] = [];
+  const update = { channel: 'stable', channels: ['stable', 'beta'], automatic: true };
+  let refusing: string | undefined;
+  const session: DeviceSession = {
+    answer: async (request) => {
+      asked.push(request);
+      return refusing === undefined
+        ? { update: { ...update, available: '0.8.0' } }
+        : { error: refusing };
+    },
+  };
+  expect(cloud.connectDevice(robot.key, { ...HELLO, update }, session)).toBe('hello');
+  const path = `/app/v1/homes/${home.id}/devices/${ROBOT}`;
+  const installed = await client.installUpdate(home.id, ROBOT, '0.8.0');
+  expect([spy.requests.at(-1)!.method, spy.requests.at(-1)!.target]).toEqual([
+    'POST',
+    `${path}:installUpdate`,
+  ]);
+  expect(JSON.parse(spy.requests.at(-1)!.body!)).toEqual({ version: '0.8.0' });
+  // No retry could repeat it safely, so it has no key: the app reads the device instead.
+  expect(spy.requests.at(-1)!.headers['idempotency-key']).toBeUndefined();
+  expect(installed.update).toMatchObject({
+    available: '0.8.0',
+    actions: ['install', 'cancel', 'configure'],
+  });
+  await client.cancelUpdate(home.id, ROBOT, '0.8.0');
+  expect(spy.requests.at(-1)!.target).toBe(`${path}:cancelUpdate`);
+  expect(JSON.parse(spy.requests.at(-1)!.body!)).toEqual({ version: '0.8.0' });
+  await client.configureUpdates(home.id, ROBOT, { channel: 'beta', automatic: false });
+  expect(spy.requests.at(-1)!.target).toBe(`${path}:configureUpdates`);
+  expect(JSON.parse(spy.requests.at(-1)!.body!)).toEqual({ channel: 'beta', automatic: false });
+  expect(asked.map((request) => request.type)).toEqual([
+    'update.install',
+    'update.cancel',
+    'update.configure',
+  ]);
+  for (const code of ['update_unavailable', 'update_in_progress', 'unknown_channel'] as const) {
+    refusing = code;
+    const refused = (await refusal(client.installUpdate(home.id, ROBOT, '0.9.0'))) as Refused;
+    expect([refused.status, refused.is(code)]).toEqual([409, true]);
+  }
+  cloud.disconnectDevice(robot.key);
+  const closed = (await refusal(
+    client.configureUpdates(home.id, ROBOT, { automatic: true }),
+  )) as Refused;
+  expect(closed.is('device_not_connected')).toBe(true);
+  cloud.connectDevice(robot.key, HELLO);
+  const unsupported = (await refusal(client.cancelUpdate(home.id, ROBOT, '0.8.0'))) as Refused;
+  expect(unsupported.is('device_unsupported')).toBe(true);
 });

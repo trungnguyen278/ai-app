@@ -27,7 +27,7 @@ import {
   type Invitation,
   type Member,
 } from './model';
-import { empty, json, problem, tagged, typed, type Incoming } from './wire';
+import { empty, json, problem, typed, type Incoming } from './wire';
 
 /** A home, as one of its people sees it. */
 export interface View {
@@ -82,13 +82,13 @@ export function createHome(context: Context, request: Incoming): CloudResponse {
   };
   context.state.homes.set(home.id, home);
   context.state.members.set(owner.id, owner);
-  const answer = tagged(homeAnswer({ home, member: owner }), 201);
+  const answer = json(homeAnswer({ home, member: owner }), 201);
   return keepFirstAnswer(context, principal, key, answer, owner.id);
 }
 
 export function readHome(context: Context, request: Incoming, [id]: string[]): CloudResponse {
   const principal = authenticate(context, request);
-  return tagged(homeAnswer(inHome(context, itemId(id), principal)));
+  return json(homeAnswer(inHome(context, itemId(id), principal)));
 }
 
 export function changeHome(context: Context, request: Incoming, [id]: string[]): CloudResponse {
@@ -104,7 +104,7 @@ export function changeHome(context: Context, request: Incoming, [id]: string[]):
   home.timeZone = changes.time_zone ?? home.timeZone;
   home.languages = changes.languages ?? home.languages;
   home.version += 1;
-  return tagged(homeAnswer(view));
+  return json(homeAnswer(view));
 }
 
 export function transferHome(context: Context, request: Incoming, [id]: string[]): CloudResponse {
@@ -124,7 +124,7 @@ export function transferHome(context: Context, request: Incoming, [id]: string[]
   target.role = 'owner';
   target.version += 1;
   view.home.version += 1;
-  return tagged(homeAnswer(view));
+  return json(homeAnswer(view));
 }
 
 export function deleteHome(context: Context, request: Incoming, [id]: string[]): CloudResponse {
@@ -186,7 +186,7 @@ export function addProfile(context: Context, request: Incoming, [id]: string[]):
     version: 1,
   };
   context.state.members.set(profile.id, profile);
-  const answer = tagged(memberAnswer(profile, principal), 201);
+  const answer = json(memberAnswer(profile, principal), 201);
   return keepFirstAnswer(context, principal, key, answer, profile.id);
 }
 
@@ -218,7 +218,7 @@ export function changeMember(context: Context, request: Incoming, ids: string[])
       }
     }
   }
-  return tagged(memberAnswer(target, principal));
+  return json(memberAnswer(target, principal));
 }
 
 export function removeMember(context: Context, request: Incoming, ids: string[]): CloudResponse {
@@ -342,7 +342,7 @@ export function acceptInvitation(context: Context, request: Incoming): CloudResp
     throw typed('invitation_invalid', 'this code cannot be used');
   }
   if (member !== undefined) {
-    return tagged(homeAnswer({ home, member }));
+    return json(homeAnswer({ home, member }));
   }
   checkHomesOf(context, account.id);
   checkMembersOf(context, home.id);
@@ -357,7 +357,7 @@ export function acceptInvitation(context: Context, request: Incoming): CloudResp
   };
   context.state.members.set(joined.id, joined);
   invitation.usedBy = joined.id;
-  return tagged(homeAnswer({ home, member: joined }), 201);
+  return json(homeAnswer({ home, member: joined }), 201);
 }
 
 function invitationAnswer(invitation: Invitation) {

@@ -57,7 +57,7 @@ test("an account starts with the provider's name, or its email's, and a session 
   });
   const account = await send('GET', '/app/v1/account', { token: body.access_token as string });
   expect(account.body.display_name).toBe('bao');
-  expect(account.headers.etag).toBe('W/"1"');
+  expect([account.body.etag, account.headers.etag]).toEqual(['W/"1"', undefined]);
   const sessions = await send('GET', '/app/v1/account/sessions', {
     token: body.access_token as string,
   });

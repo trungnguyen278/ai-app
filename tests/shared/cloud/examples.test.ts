@@ -2,15 +2,23 @@
 // ai-platform's examples of the app API, replayed against the simulated cloud as they are
 // against ai-cloud (ADR-0004, decision 3): each request the app makes, at the transport, and
 // each answer the cloud gives, as the example writes it.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadSettings } from '@/app.config';
 import {
   SimulatedCloud,
+  type ChannelFile,
   type CloudRequest,
+  type DeviceSession,
+  type HelloAnswer,
   type Method,
+  type SimulatedOptions,
   type SimulatedSettings,
+  type UpdateAnswer,
+  type UpdateReport,
+  type UpdateRequest,
 } from '@/src/shared/cloud';
 
 import { HELLO, Robot } from './robot';
@@ -18,7 +26,7 @@ import { HELLO, Robot } from './robot';
 type Body = Record<string, unknown>;
 
 interface Step {
-  from?: 'app' | 'cloud';
+  from?: 'app' | 'cloud' | 'publisher';
   request?: string;
   headers?: Record<string, string>;
   message?: Body;
@@ -57,7 +65,7 @@ class ExampleRobot {
   }
 
   connect(): void {
-    expect(this.cloud.connectDevice(this.robot.key, HELLO)).toBe(true);
+    expect(this.cloud.connectDevice(this.robot.key, HELLO)).toBe('hello');
     this.linked = true;
   }
 
@@ -69,9 +77,108 @@ class ExampleRobot {
 
   /** Removed, its session ends, and it offers set-up: the cloud no longer knows its key. */
   removed(): void {
-    expect(this.cloud.connectDevice(this.robot.key, HELLO)).toBe(false);
+    expect(this.cloud.connectDevice(this.robot.key, HELLO)).toBe('invalid_client');
     this.linked = false;
   }
+}
+
+/**
+ * The robot of the update examples, at the cloud link: each hello and `device.changed` says
+ * what the example's next answer shows of it, and it answers each update request as that answer
+ * has it. So the replay checks the cloud's part: what it adds of its own (`required`, `notes`,
+ * `actions`), what it relays, and how it answers when the robot refuses, cannot be reached, or
+ * answers too late. The device's rules are SimulatedUpdater's, which its own tests check.
+ */
+class UpdatingRobot implements DeviceSession {
+  readonly robot: Robot;
+  /** Whether its session is open. */
+  linked = false;
+  /** Whether it answers no request in time, as on a poor connection. */
+  slow = false;
+  /** The requests and notices that it had, in order. */
+  readonly heard: unknown[] = [];
+  private next?: UpdateAnswer;
+
+  constructor(
+    private readonly cloud: SimulatedCloud,
+    id: string,
+    private readonly link: string,
+    private software: string,
+    private update: UpdateReport,
+  ) {
+    this.robot = new Robot(id);
+  }
+
+  hello(): HelloAnswer {
+    const hello = { ...HELLO, software: this.software, link: this.link, update: this.update };
+    const answer = this.cloud.connectDevice(this.robot.key, hello, this);
+    this.linked = answer === 'hello';
+    return answer;
+  }
+
+  /** It is switched off. */
+  stop(): void {
+    this.cloud.disconnectDevice(this.robot.key);
+    this.linked = false;
+  }
+
+  answer(request: UpdateRequest): Promise<UpdateAnswer> {
+    this.heard.push(request);
+    // On a poor connection, its answer never comes in time.
+    if (this.slow) return new Promise(() => undefined);
+    const answer = this.next!;
+    if ('update' in answer) this.update = answer.update;
+    return Promise.resolve(answer);
+  }
+
+  notice(channel: string, version: string): void {
+    this.heard.push({ type: 'update.notice', channel, version });
+  }
+
+  /** What it does before the app's `method`, for the example's `answer`. */
+  before(method: Method, answer: Step): void {
+    const device = answer.message;
+    if (method === 'POST') {
+      // Its answer to the request: the update that the example shows, or its refusal, by the
+      // problem's code.
+      const type = device?.type;
+      this.next =
+        answer.status === 200
+          ? { update: reported(device!.update as Body) }
+          : { error: String(type).split('/').pop()! };
+      return;
+    }
+    if (method !== 'GET' || device?.update === undefined) return;
+    const update = reported(device.update as Body);
+    if (this.linked && device.software === this.software) {
+      // A `device.changed`, in its session.
+      this.update = update;
+      this.cloud.reportUpdate(this.robot.key, update);
+      return;
+    }
+    // A hello, which the cloud refuses while it requires an update: it starts again after it
+    // installed one, or until its software is one the cloud allows.
+    this.software = device.software as string;
+    this.update = update;
+    expect(this.hello()).toBe(device.connected === true ? 'hello' : 'update_required');
+  }
+}
+
+// The fields of a device's `update` that are the cloud's (the app API, Reading a home's devices).
+const THE_CLOUDS = ['required', 'notes', 'actions'];
+
+/** The device's own fields of an `update` that the cloud gave: without the cloud's. */
+function reported(update: Body): UpdateReport {
+  const own: Body = { ...update };
+  for (const field of THE_CLOUDS) delete own[field];
+  return own as UpdateReport;
+}
+
+/** A channel's file, as the update channels' example publishes it. */
+function channelFile(name: string): ChannelFile {
+  const path = join(__dirname, '..', '..', '..', 'platform', 'protocols', 'updates', 'examples');
+  const steps: Step[] = JSON.parse(readFileSync(join(path, `${name}.json`), 'utf8')).messages;
+  return steps.find((step) => step.from === 'publisher')!.message as unknown as ChannelFile;
 }
 
 /** What a replay knows: who is who, and what the cloud made up for what the example did. */
@@ -84,15 +191,20 @@ class Replay {
   speaker: string;
   /** The example's robot, if it has one. */
   robot?: ExampleRobot;
+  /** The robot of an update example, if it is one. */
+  updating?: UpdatingRobot;
 
   constructor(
     first: string,
     private readonly simulated: Partial<SimulatedSettings> = {},
+    options: SimulatedOptions = {},
   ) {
     const { cloud } = loadSettings('development');
-    this.cloud = new SimulatedCloud({ ...cloud.simulated, latency: 0, ...simulated }, [
-      cloud.client_id,
-    ]);
+    this.cloud = new SimulatedCloud(
+      { ...cloud.simulated, latency: 0, ...simulated },
+      [cloud.client_id],
+      options,
+    );
     this.speaker = first;
   }
 
@@ -142,6 +254,21 @@ class Replay {
     } else {
       expect([where, answered]).toEqual([where, expected]);
     }
+  }
+
+  /** `robot` set up into `homeId` by the speaker, and named `name`, as in devices.json. */
+  async setUp(robot: Robot, homeId: string, name: string): Promise<void> {
+    const { challenge } = await this.call('POST', `/app/v1/homes/${homeId}/device-challenges`);
+    const device = await this.call(
+      'POST',
+      `/app/v1/homes/${homeId}/devices`,
+      { registration: robot.register(challenge as string, this.simulated.server!) },
+      { 'Idempotency-Key': `"${randomUUID()}"` },
+    );
+    await this.call('PATCH', `/app/v1/homes/${homeId}/devices/${device.id}`, {
+      name,
+      etag: device.etag,
+    });
   }
 
   /** Sign `who` in with Google, as `person`, on a phone with `label`. */
@@ -225,6 +352,11 @@ class Replay {
         }
         if (step.note.includes('loses what it kept')) this.robot?.stop();
         if (step.note.includes('connects again')) this.robot?.connect();
+        if (step.note.includes('is switched off')) this.updating?.stop();
+        if (step.note.includes('poor connection') && this.updating !== undefined) {
+          this.updating.slow = true;
+          expect(this.updating.hello()).toBe('hello');
+        }
         continue;
       }
       const answer = steps[++index];
@@ -236,6 +368,7 @@ class Replay {
         // The app reads the device until it has connected: it connects meanwhile.
         this.robot.connect();
       }
+      this.updating?.before(method, answer);
       const response = await this.cloud.send(request);
       expect([step.request, response.status]).toEqual([step.request, answer.status]);
       if (method === 'DELETE' && this.robot?.linked) this.robot.removed();
@@ -384,4 +517,69 @@ test('devices.json: a robot set up, named, read, taken back after it lost what i
   replay.robot = new ExampleRobot(replay.cloud, '4a4ce4bd-2853-43d8-98dc-3dc06daec6e5');
   await replay.run(example('devices'), { 'Minh, a member': 'minh', 'A week later': 'linh' });
   expect(replay.robot.linked).toBe(false);
+});
+
+/** Linh's home and her robot Bi, the update examples' robot, set up as in devices.json. */
+async function withBi(simulated: SimulatedOptions = {}): Promise<Replay> {
+  const replay = new Replay('linh', { server: 'https://cloud.example' }, simulated);
+  await replay.signIn('linh', { ...LINH, subject: '109876543210987654321' }, 'Pixel 8');
+  const home = await replay.call(
+    'POST',
+    '/app/v1/homes',
+    { name: 'Nhà Linh', time_zone: 'Asia/Ho_Chi_Minh', languages: ['vi'] },
+    { 'Idempotency-Key': '"01a1a06c-1400-75e6-a77f-f2149dbe59d5"' },
+  );
+  replay.known.set('01a1a592-7000-71fb-9722-9e6fccd5bf7b', home.id as string);
+  return replay;
+}
+
+const BI = '4a4ce4bd-2853-43d8-98dc-3dc06daec6e5';
+
+test('updates.json: a robot that the cloud refuses until it installs the update it requires', async () => {
+  const replay = await withBi();
+  // Its hellos speak the cloud link 3.8: the example's device has no `channels` and no
+  // `actions`, which the cloud gives a device of 3.9 that reports `update`.
+  const robot = new UpdatingRobot(replay.cloud, BI, '3.8', '0.6.1', {
+    channel: 'stable',
+    automatic: false,
+  });
+  await replay.setUp(robot.robot, replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b'), 'Bi');
+  replay.cloud.setLowest('robot', 'concept-v0', '0.7.0');
+  expect(robot.hello()).toBe('update_required');
+  replay.updating = robot;
+  await replay.run(example('updates'), {});
+  expect(robot.linked).toBe(true);
+});
+
+test('update-requests.json: installing, joining the beta, cancelling, and requests that fail', async () => {
+  let robot: UpdatingRobot | undefined;
+  // The robot's answer comes at once, but on a poor connection, where the cloud's wait ends
+  // first.
+  const replay = await withBi({
+    sleep: () => (robot?.slow === true ? Promise.resolve() : new Promise(() => undefined)),
+  });
+  replay.cloud.publishChannel(channelFile('stable'));
+  replay.cloud.publishChannel(channelFile('beta'));
+  robot = new UpdatingRobot(replay.cloud, BI, '3.9', '0.6.3', {
+    channel: 'stable',
+    channels: ['stable', 'beta'],
+    automatic: false,
+  });
+  await replay.setUp(robot.robot, replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b'), 'Bi');
+  expect(robot.hello()).toBe('hello');
+  replay.updating = robot;
+  await replay.run(example('update-requests'), {});
+  // What the cloud told it, as the cloud link's update-requests.json has it, and relayed to it:
+  // all but the request that could not reach it.
+  expect(robot.heard).toEqual([
+    { type: 'update.notice', channel: 'stable', version: '0.8.0' },
+    { type: 'update.install', version: '0.8.0' },
+    { type: 'update.configure', automatic: true, channel: 'beta' },
+    { type: 'update.install', version: '0.9.0-beta.1' },
+    { type: 'update.install', version: '0.9.0-beta.2' },
+    { type: 'update.cancel', version: '0.9.0-beta.2' },
+    { type: 'update.install', version: '0.9.0-beta.2' },
+    { type: 'update.cancel', version: '0.9.0-beta.2' },
+    { type: 'update.configure', channel: 'stable' },
+  ]);
 });

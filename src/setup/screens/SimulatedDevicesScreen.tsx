@@ -3,9 +3,11 @@ import { useSyncExternalStore } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useText } from '@/src/shared/catalog';
-import { Button, QrCode, RADIUS, Screen, SPACE, Text, useTheme } from '@/src/shared/design';
+import { runtimeSettings } from '@/src/shared/config';
+import { Button, QrCode, RADIUS, Screen, SPACE, Switch, Text, useTheme } from '@/src/shared/design';
 
 import type { SimulatedDevice } from '../adapters/simulated/device';
+import type { SimulatedUpdater } from '@/src/shared/cloud';
 import { SimulatedRadio } from '../adapters/simulated/radio';
 import { groupCode, writeSetupString } from '../domain/code';
 import { useRadio } from './RadioProvider';
@@ -47,6 +49,15 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
     (watcher) => device.subscribe(watcher),
     () => `${device.open}:${device.advertising}:${device.bound}:${device.secret.code}`,
   );
+  // Its updates, while it is bound and updates itself, change as its installs go.
+  const { updater } = device;
+  useSyncExternalStore(
+    (watcher) => device.subscribe(watcher),
+    () =>
+      updater === null
+        ? ''
+        : `${updater.software}:${updater.busy}:${updater.charging}:${updater.failNext}`,
+  );
   const { code, discriminator } = device.secret;
   const state = !device.open
     ? device.bound
@@ -85,9 +96,62 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
           onPress={() => device.openSetUp()}
         />
       )}
+      {updater !== null && <Updates device={device} updater={updater} />}
     </View>
   );
 }
+
+/**
+ * What the studio does to a bound device's updates, as its release workflow and its owner would:
+ * publish a release on its channel, have the cloud require it, keep the device busy or off its
+ * charger, which holds its installs, fail its next install, or install from the device itself.
+ */
+function Updates({ device, updater }: { device: SimulatedDevice; updater: SimulatedUpdater }) {
+  const text = useText();
+  const notes = runtimeSettings().setup.simulated.release_notes;
+  return (
+    <>
+      <Text ink="textMuted">
+        {text('setup.simulated.software', { software: updater.software })}
+      </Text>
+      <Button
+        variant="secondary"
+        label={text('setup.simulated.publish')}
+        onPress={() => device.publishUpdate(notes)}
+      />
+      <Button
+        variant="secondary"
+        label={text('setup.simulated.require')}
+        onPress={() => device.requireUpdate(notes)}
+      />
+      <Switch
+        label={text('setup.simulated.busy')}
+        detail={text('setup.simulated.busy.detail')}
+        value={updater.busy}
+        onChange={(busy) => updater.setBusy(busy)}
+      />
+      <Switch
+        label={text('setup.simulated.charging')}
+        detail={text('setup.simulated.charging.detail')}
+        value={updater.charging}
+        onChange={(charging) => updater.setCharging(charging)}
+      />
+      <Switch
+        label={text('setup.simulated.fail')}
+        value={updater.failNext !== undefined}
+        onChange={(fail) => updater.setFailing(fail ? FAILURE : undefined)}
+      />
+      <Button
+        variant="plain"
+        label={text('setup.simulated.install')}
+        onPress={() => updater.installOnDevice()}
+      />
+    </>
+  );
+}
+
+// The error that a failed install reports: its install failed (the cloud link, `install`).
+const FAILURE = 'install_failed';
 
 const styles = StyleSheet.create({
   page: { gap: SPACE.lg },

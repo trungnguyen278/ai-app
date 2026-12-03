@@ -22,7 +22,7 @@ function jwkOf(device: SimulatedDevice) {
   };
 }
 
-const HELLO = { kind: 'robot', model: 'simulated', software: '0.0.0' };
+const HELLO = { kind: 'robot', model: 'simulated', software: '0.0.0', link: '3.9' };
 
 /** A radio that hears `devices` whether they advertise or not, as when another phone is in a
  * session with one; and that keeps each link it makes. */
@@ -743,7 +743,7 @@ describe('when something goes wrong', () => {
     await scan(flow, device);
     expect(flow.current()).toMatchObject({ step: 'failed', failure: 'interrupted' });
     // It reached the cloud all the same, as a robot does once it holds its registration.
-    expect(cloud.connectDevice(jwkOf(device), HELLO)).toBe(true);
+    expect(cloud.connectDevice(jwkOf(device), HELLO)).toBe('hello');
     await flow.retry();
     expect(flow.current()).toMatchObject({
       step: 'added',

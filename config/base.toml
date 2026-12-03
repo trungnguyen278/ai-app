@@ -81,6 +81,12 @@ online_timeout = 150
 # The devices in set-up of the simulated radio, for a phone with no robot nearby: their codes are
 # in the studio. Two, so that a typed code asks for the discriminator.
 devices = 2
+# Seconds that each step of a simulated device's install takes, and between the hellos of one
+# that the cloud refused: short, so that the studio shows an install's states in turn.
+update_step = 2
+# The release notes of the updates that the studio publishes to the simulated cloud's channels:
+# the robot's releases, an https address as the update channels' notes are.
+release_notes = "https://github.com/trungnguyen278/ai-robot/releases"
 
 # The networks that the simulated devices see. They are made up, and so are their passwords.
 [[setup.simulated.networks]]
@@ -105,6 +111,18 @@ security = "wpa3"
 signal = 60
 password = "simulated"
 hidden = true
+
+[devices]
+# Seconds between reads of a device whose page shows it updating, or required to update, as
+# [setup] online_poll for a device just added: the cloud keeps each report of the device's install
+# as it comes (the cloud link, Updates), and the app follows it by reading the device while it
+# shows it (the app API, Updating a device).
+update_poll = 2
+# Seconds that the page reads a device again, every update_poll, after its channel changes: the
+# device answers first, then reads the new channel's file (the cloud link 3.9, Update requests),
+# which may offer it a version. As long as the cloud waits for a device to answer a request
+# ([cloud.simulated] device_answer_timeout, the app API 1.11).
+channel_check = 10
 
 [cloud]
 # The cloud that the app talks to (ADR-0004, decision 6): "simulated", the app API run inside
@@ -173,6 +191,9 @@ server = "https://simulated.invalid"
 challenge_lifetime = 300
 # How many devices a home may have: as SmartThings.
 devices_per_home = 300
+# Seconds the cloud waits for a device's answer to an update request that it relays, before it
+# answers 504.
+device_answer_timeout = 10
 
 [cloud.simulated.nonce_rate]
 # How many nonces the phone gets: 10 a minute.

@@ -45,6 +45,10 @@ export const MARK = {
   ],
 } as const;
 
+/** A progress bar's thickness: Material's linear progress indicator's track, 4 dp
+ *  (material-components-android, ProgressIndicator, `trackThickness`, read 2026-12-03). */
+export const PROGRESS = 4;
+
 /** How far light glows around what gives it off, as a blur radius. */
 export const GLOW_RADIUS = {
   sm: 8,

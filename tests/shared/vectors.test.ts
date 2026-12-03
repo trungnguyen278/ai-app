@@ -7,7 +7,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readMessage } from '@/src/setup/domain/messages';
-import { FetchTransport, type CloudRequest } from '@/src/shared/cloud';
+import { FetchTransport, type ChannelFile, type CloudRequest } from '@/src/shared/cloud';
+import {
+  choose,
+  compareVersions,
+  readVersion,
+} from '@/src/shared/cloud/adapters/simulated/updates';
 import { readBody } from '@/src/shared/cloud/exchange';
 import {
   FORM_TYPE,
@@ -303,3 +308,70 @@ describe("the OAuth forms' vectors, as the app writes a form", () => {
     expect(new TextEncoder().encode(formEncode(fieldsOf(longest) as Fields)).length).toBe(16_120);
   });
 });
+
+interface VersionsVector {
+  id: string;
+  comment: string;
+  versions: string[];
+  result: 'ascending' | 'equal' | 'unreadable';
+}
+
+interface ChoosingVector {
+  id: string;
+  comment: string;
+  device: { id: string; channel: string; kind: string; model: string; software: string };
+  offers: string | null;
+  installs: string | null;
+  file: ChannelFile;
+}
+
+const VERSIONS = file<VersionsVector>('versions') as Vectors<VersionsVector> & {
+  protocols: string[];
+};
+const CHOOSING = file<ChoosingVector>('choosing');
+
+// The simulated cloud orders versions as ai-cloud does, to refuse a device's software below the
+// lowest that it allows, and the app's check of `semver` takes those that SemVer reads.
+test.each(VERSIONS.vectors.map((vector) => [vector.id, vector] as const))(
+  'versions.json %s: the simulated cloud orders them, and the app takes those that SemVer reads',
+  (_id, vector) => {
+    const start = performance.now();
+    const { versions, result } = vector;
+    if (result === 'unreadable') {
+      expect(readVersion(versions[0])).toBeUndefined();
+    } else {
+      for (let index = 1; index < versions.length; index++) {
+        const order = compareVersions(versions[index - 1], versions[index]);
+        expect([versions[index - 1], Math.sign(order!)]).toEqual([
+          versions[index - 1],
+          result === 'ascending' ? -1 : 0,
+        ]);
+        // And the other way round.
+        const reverse = compareVersions(versions[index], versions[index - 1]);
+        expect(Math.sign(reverse!)).toBe(result === 'ascending' ? 1 : 0);
+      }
+    }
+    for (const version of versions) {
+      expect([version, appChecks.semver(version)]).toEqual([version, result !== 'unreadable']);
+    }
+    expect(performance.now() - start).toBeLessThanOrEqual(VERSIONS.seconds * 1000);
+  },
+);
+
+test('versions.json names the app API among the protocols whose `semver` it checks', () => {
+  expect(VERSIONS.protocols).toContain('app');
+  expect(definitions('app')).toContain('semver');
+});
+
+// The simulated cloud chooses the release that a channel's file offers a device, to tell it of
+// it (the cloud link, Update notices): it has no phases, so it checks `offers`, not `installs`.
+test.each(CHOOSING.vectors.map((vector) => [vector.id, vector] as const))(
+  'choosing.json %s: the simulated cloud offers the release that the vector names',
+  (_id, vector) => {
+    const start = performance.now();
+    const { device, file: channel } = vector;
+    const offered = choose(channel, device.channel, device);
+    expect(offered?.version ?? null).toBe(vector.offers);
+    expect(performance.now() - start).toBeLessThanOrEqual(CHOOSING.seconds * 1000);
+  },
+);

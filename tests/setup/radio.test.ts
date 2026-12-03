@@ -121,7 +121,7 @@ describe('the radio the configuration names', () => {
   test('its devices reach the simulated cloud, once added', async () => {
     const made = await world({ devices: [] });
     const radio = radioFor(
-      { ...simulated, simulated: { devices: 1, networks: [CAFE] } },
+      { ...simulated, simulated: { ...simulated.simulated, devices: 1, networks: [CAFE] } },
       made.cloud,
       cloud,
     ) as SimulatedRadio;
@@ -141,7 +141,7 @@ describe('the radio the configuration names', () => {
       simulated: { ...cloud.simulated, server: 'https://other.invalid' },
     };
     const radio = radioFor(
-      { ...simulated, simulated: { devices: 1, networks: [CAFE] } },
+      { ...simulated, simulated: { ...simulated.simulated, devices: 1, networks: [CAFE] } },
       made.cloud,
       elsewhere,
     ) as SimulatedRadio;

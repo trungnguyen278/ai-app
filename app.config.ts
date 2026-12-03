@@ -43,6 +43,7 @@ export interface Settings {
   session: { refresh_margin: number };
   queries: { retries: number; stale_time: number };
   setup: { answer_timeout: number };
+  devices: { update_poll: number; channel_check: number };
   cloud: {
     address: string;
     plain_http: boolean;
@@ -68,6 +69,7 @@ export interface Settings {
       server: string;
       challenge_lifetime: number;
       devices_per_home: number;
+      device_answer_timeout: number;
       nonce_rate: { limit: number; period: number };
       invitation_rate: { limit: number; period: number };
       challenge_rate: { limit: number; period: number };
@@ -77,8 +79,8 @@ export interface Settings {
 
 /** What the app reads of its settings while it runs, in Expo's `extra` (src/shared/config). */
 export function runtimeSettings(settings: Settings) {
-  const { sign_in, session, queries, setup, cloud } = settings;
-  return { studio: settings.studio.enabled, sign_in, session, queries, setup, cloud };
+  const { sign_in, session, queries, setup, devices, cloud } = settings;
+  return { studio: settings.studio.enabled, sign_in, session, queries, setup, devices, cloud };
 }
 
 /**

@@ -486,7 +486,7 @@ test('renaming a device takes its etag, as 1.6 its If-Match, and connecting chan
     sim.send('PATCH', target, { token: sim.linh.access, json: { name, etag }, headers });
   const first = added.body.etag as string;
   const renamed = await rename('Bi', first);
-  expect([renamed.status, renamed.body.name, renamed.headers.etag]).toEqual([200, 'Bi', 'W/"2"']);
+  expect([renamed.status, renamed.body.name, renamed.body.etag]).toEqual([200, 'Bi', 'W/"2"']);
   const stale = await rename('Bo', first);
   expect([stale.status, stale.body.type, stale.body.title, stale.headers.etag]).toEqual([
     409,
@@ -509,17 +509,23 @@ test('renaming a device takes its etag, as 1.6 its If-Match, and connecting chan
   expect((await rename('Be')).body.etag).toBe('W/"6"');
   expect((await rename('')).status).toBe(400);
   expect((await rename('Be', '')).status).toBe(400);
-  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe(true);
+  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe('hello');
   const connected = await sim.send('GET', target, { token: sim.linh.access });
+  const { kind, model, software } = HELLO;
   expect(connected.body).toEqual({
     id: device.id,
     name: 'Be',
-    ...HELLO,
+    kind,
+    model,
+    software,
     connected: true,
+    // A hello without update: the device does not update itself, and takes no request.
+    update: { required: false },
     create_time: added.body.create_time,
     etag: 'W/"6"',
   });
-  expect(connected.headers.etag).toBe('W/"6"');
+  // The etag is the body's alone: no answer has an ETag header field (the app API 1.10).
+  expect([renamed.headers.etag, connected.headers.etag]).toEqual([undefined, undefined]);
   sim.cloud.disconnectDevice(device.key);
   const stopped = await sim.send('GET', target, { token: sim.linh.access });
   expect([stopped.body.connected, stopped.body.kind]).toEqual([false, HELLO.kind]);
@@ -537,12 +543,12 @@ test('removing a device forgets its key, its name, and the answers that showed i
   const key = sim.newKey();
   const registration = device.register(challenge, SERVER);
   expect((await sim.register(registration, { key, name: 'Bi' })).status).toBe(201);
-  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe(true);
+  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe('hello');
   const target = `${sim.devices()}/${device.id}`;
   expect((await sim.send('DELETE', target, { token: sim.linh.access })).status).toBe(204);
   expect((await sim.send('GET', target, { token: sim.linh.access })).status).toBe(404);
   expect((await sim.send('DELETE', target, { token: sim.linh.access })).status).toBe(404);
-  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe(false);
+  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe('invalid_client');
   // A retry of its registration no longer shows it: the challenge is used.
   expect(problemOf(await sim.register(registration, { key }))).toEqual(INVALID);
   // Set up again, it is a new device.
@@ -586,7 +592,7 @@ test('deleting a home takes its devices', async () => {
     json: { id_token: await sim.fresh(sim.linh.person) },
   });
   expect(deleted.status).toBe(204);
-  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe(false);
+  expect(sim.cloud.connectDevice(device.key, HELLO)).toBe('invalid_client');
   expect((await sim.add(device)).status).toBe(201);
 });
 

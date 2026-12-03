@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The simulated cloud (ADR-0004, decision 3): the app API 1.6 in memory, behind the transport
+// The simulated cloud (ADR-0004, decision 3): the app API 1.11 in memory, behind the transport
 // port, as ai-cloud serves it. The development app runs on it with no cloud, and the tests run
 // on it end to end; ai-platform's examples are replayed against it, as against ai-cloud, so
 // that it keeps to the protocol. It is a development cloud: its provider signs anyone in, and it
@@ -12,11 +12,26 @@ import type { Person, ProviderSignIn } from './accounts';
 import type { Context } from './context';
 import * as devices from './devices';
 import * as homes from './homes';
-import { cryptoRandom, State, Uuids, type Clock, type Description, type Random } from './model';
+import {
+  cryptoRandom,
+  State,
+  Uuids,
+  type ChannelFile,
+  type Clock,
+  type DeviceSession,
+  type Hello,
+  type Random,
+  type UpdateReport,
+} from './model';
 import type { PublicJwk } from './registration';
+import * as updates from './updates';
 import { Answered, Incoming, problem } from './wire';
 
-type Handler = (context: Context, request: Incoming, parameters: string[]) => CloudResponse;
+type Handler = (
+  context: Context,
+  request: Incoming,
+  parameters: string[],
+) => CloudResponse | Promise<CloudResponse>;
 
 // The app API's endpoints (its README), with the identifiers in their paths.
 const ID = '([^/:]+)';
@@ -53,6 +68,13 @@ const ROUTES: readonly (readonly [Method, RegExp, Handler])[] = [
   ['GET', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}$`), devices.readDevice],
   ['PATCH', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}$`), devices.renameDevice],
   ['DELETE', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}$`), devices.removeDevice],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:installUpdate$`), devices.installUpdate],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:cancelUpdate$`), devices.cancelUpdate],
+  [
+    'POST',
+    new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:configureUpdates$`),
+    devices.configureUpdates,
+  ],
 ];
 
 /** What the simulated cloud takes from its surroundings, which tests replace. */
@@ -60,8 +82,8 @@ export interface SimulatedOptions {
   /** The time, in milliseconds since 1970. */
   clock?: Clock;
   random?: Random;
-  /** Waits `seconds`. */
-  sleep?: (seconds: number) => Promise<void>;
+  /** Waits `seconds`, or until `signal` aborts. */
+  sleep?: (seconds: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export class SimulatedCloud implements Transport {
@@ -69,7 +91,7 @@ export class SimulatedCloud implements Transport {
   private readonly ids: Uuids;
   private readonly clock: Clock;
   private readonly random: Random;
-  private readonly sleep: (seconds: number) => Promise<void>;
+  private readonly sleep: (seconds: number, signal?: AbortSignal) => Promise<void>;
 
   constructor(
     private readonly settings: SimulatedSettings,
@@ -101,7 +123,7 @@ export class SimulatedCloud implements Transport {
       if (this.settings.latency > 0) {
         await this.sleep(this.settings.latency);
       }
-      return this.serve(incoming);
+      return await this.serve(incoming);
     } finally {
       if (held !== undefined) this.state.running.delete(held);
     }
@@ -116,12 +138,18 @@ export class SimulatedCloud implements Transport {
   }
 
   /**
-   * A simulated device opens its control channel, with the key it registered, and says what it
-   * is (the cloud link, Hello): false if the cloud holds no device with that key, as when it
-   * was removed.
+   * A simulated device connects, with the key it registered, and says in its hello what it is,
+   * and how its updates go (the cloud link, Hello): the cloud opens its session, with `session`
+   * as the device's side of it, refuses it with `update_required`, or knows no device with
+   * that key, as when it was removed (`invalid_client`).
    */
-  connectDevice(key: PublicJwk, hello: Description): boolean {
-    return devices.connect(this.context(), key, hello);
+  connectDevice(key: PublicJwk, hello: Hello, session: DeviceSession = {}): devices.HelloAnswer {
+    return devices.connect(this.context(), key, hello, session);
+  }
+
+  /** A simulated device reports its updates in its session (the cloud link, `device.changed`). */
+  reportUpdate(key: PublicJwk, update: UpdateReport): void {
+    devices.reportUpdate(this.context(), key, update);
   }
 
   /** A simulated device's control channel closes, as when the device stops. */
@@ -129,7 +157,24 @@ export class SimulatedCloud implements Transport {
     devices.disconnect(this.context(), key);
   }
 
-  private serve(request: Incoming): CloudResponse {
+  /** The cloud's operator allows no software below `software` for devices of `kind` and
+   *  `model`, or any, if it is undefined (the cloud link, Update required). */
+  setLowest(kind: string, model: string, software: string | undefined): void {
+    updates.setLowest(this.state, kind, model, software);
+  }
+
+  /** A channel's publisher serves `file`, which the cloud reads (the update channels). */
+  publishChannel(file: ChannelFile): void {
+    updates.readChannel(this.state, JSON.parse(JSON.stringify(file)) as ChannelFile);
+  }
+
+  /** A channel's file as its publisher serves it, which the simulated devices read. */
+  channelFile(channel: string): ChannelFile | undefined {
+    const file = this.state.channels.get(channel);
+    return file === undefined ? undefined : (JSON.parse(JSON.stringify(file)) as ChannelFile);
+  }
+
+  private async serve(request: Incoming): Promise<CloudResponse> {
     const allowed: Method[] = [];
     for (const [method, pattern, handler] of ROUTES) {
       const match = pattern.exec(request.path);
@@ -139,7 +184,7 @@ export class SimulatedCloud implements Transport {
         continue;
       }
       try {
-        return handler(this.context(), request, match.slice(1).map(decodeURIComponent));
+        return await handler(this.context(), request, match.slice(1).map(decodeURIComponent));
       } catch (error) {
         if (error instanceof Answered) return error.response;
         if (error instanceof URIError) return problem(404, 'no such item').response;
@@ -173,11 +218,18 @@ export class SimulatedCloud implements Transport {
       clientIds: this.clientIds,
       random: this.random,
       ids: this.ids,
+      sleep: this.sleep,
       now: this.clock(),
     };
   }
 }
 
-function wait(seconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+function wait(seconds: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, seconds * 1000);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }

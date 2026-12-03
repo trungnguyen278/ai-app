@@ -128,6 +128,72 @@ export interface Description {
   software: string;
 }
 
+/** A device's updates, as it reports them in its hello and its `device.changed` (the cloud link,
+ *  Updates), with the fields that the cloud knows. */
+export type UpdateReport = {
+  channel?: string;
+  channels?: string[];
+  automatic?: boolean;
+  available?: string;
+  install?: InstallReport;
+};
+
+/** An install under way, or the last one, if it failed (the cloud link, `install`). */
+export type InstallReport = {
+  version: string;
+  state: string;
+  waiting_for?: string;
+  progress?: number;
+  error?: string;
+};
+
+/** A channel's file (the update channels, The channel file), with the fields that the simulation
+ *  reads: it downloads no bundle. */
+export interface ChannelFile {
+  channel: string;
+  releases: Release[];
+}
+
+/** One of a channel file's releases. */
+export interface Release {
+  kind: string;
+  model: string;
+  version: string;
+  /** The lowest software that it installs over: any, when absent. */
+  from?: string;
+  /** Its release notes' address. */
+  notes?: string;
+}
+
+/** What a device says in its hello (the cloud link, Hello): what it is, the version of the cloud
+ *  link that it speaks, and its updates, which only a device that updates itself reports. */
+export interface Hello extends Description {
+  link: string;
+  update?: UpdateReport;
+}
+
+/** One of the update requests that the cloud relays to a device (the cloud link, Update
+ *  requests). */
+export type UpdateRequest =
+  | { type: 'update.install' | 'update.cancel'; version: string }
+  | { type: 'update.configure'; automatic?: boolean; channel?: string };
+
+/** A device's answer to an update request: its whole `update` as the request leaves it, in a
+ *  `device.changed`, or an `error` with its code. */
+export type UpdateAnswer = { update: UpdateReport } | { error: string };
+
+/**
+ * A device's side of its session on the cloud link, as far as the simulated cloud asks it
+ * anything: an update request, which a device that does not update itself answers
+ * `not_supported`, as one that lacks `answer` does; an update notice; and the `bye` that ends
+ * the session.
+ */
+export interface DeviceSession {
+  answer?(request: UpdateRequest): Promise<UpdateAnswer>;
+  notice?(channel: string, version: string): void;
+  bye?(reason: string): void;
+}
+
 /** A device in a home. */
 export interface Device {
   /** The identifier the device made itself, in lower case. */
@@ -139,8 +205,17 @@ export interface Device {
   name?: string;
   /** Absent until its first hello. */
   description?: Description;
+  /** The version of the cloud link that its latest hello spoke, absent until its first. */
+  link?: string;
+  /** Its updates, as its latest hello or `device.changed` reported them. */
+  update?: UpdateReport;
   /** Whether its control channel is open now. */
   connected: boolean;
+  /** Its side of the session open now, if one is. */
+  session?: DeviceSession;
+  /** The versions that the cloud has noticed to it in that session (the cloud link, Update
+   *  notices: each at most once a session). */
+  noticed?: Set<string>;
   /** When it was registered into the home. */
   createTime: number;
   /** Its name alone changes it: its connections and its hello do not. */
@@ -187,6 +262,11 @@ export class State {
   readonly running = new Set<string>();
   /** When each subject of each rate asked, by rate, then subject. */
   readonly asked = new Map<string, number[]>();
+  /** The lowest software that the cloud allows, by kind, then model (the cloud link, Update
+   *  required). */
+  readonly lowests = new Map<string, string>();
+  /** The channel files, by channel, as the cloud last read them (the update channels). */
+  readonly channels = new Map<string, ChannelFile>();
 
   /** The account whose identity this is, if any. */
   accountOf(provider: Provider, subject: string): Account | undefined {
@@ -275,6 +355,7 @@ export class State {
     for (const [key, answer] of this.firstAnswers) {
       if (answer.deviceId === deviceId) this.firstAnswers.delete(key);
     }
+    this.devices.get(deviceId)?.session?.bye?.('revoked');
     this.devices.delete(deviceId);
   }
 }

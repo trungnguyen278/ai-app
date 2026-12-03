@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The simulated cloud's devices (the app API, Devices), as ai-cloud's devices service and routes
-// do them: challenges, registrations, a home's devices, their names, and removing one. The
-// devices' own side, their control channels, is the simulation's: a device says when it
-// connects, with the key it registered, and what it is.
+// do them: challenges, registrations, a home's devices, their names, removing one, and the
+// update requests relayed to one. The devices' own side, their control channels, is the
+// simulation's: a device says when it connects, with the key it registered, what it is and its
+// updates, and answers the requests relayed to it.
 import type { CloudResponse } from '../../transport';
 import {
   authenticate,
@@ -16,7 +17,16 @@ import {
   type Context,
 } from './context';
 import { checkMayManage, inHome, itemId } from './homes';
-import { etag, instant, newToken, type Description, type Device } from './model';
+import {
+  etag,
+  instant,
+  newToken,
+  type Device,
+  type DeviceSession,
+  type Hello,
+  type UpdateReport,
+  type UpdateRequest,
+} from './model';
 import {
   challengeOf,
   RegistrationInvalid,
@@ -24,7 +34,8 @@ import {
   verifyRegistration,
   type PublicJwk,
 } from './registration';
-import { Answered, empty, json, problem, tagged, typed, type Incoming } from './wire';
+import { isRequired, known, notice, relay, updateAnswer } from './updates';
+import { Answered, empty, json, problem, typed, type Incoming } from './wire';
 
 // Adding a device.
 
@@ -77,7 +88,7 @@ export function registerDevice(context: Context, request: Incoming, [id]: string
   let shown: string | undefined;
   try {
     const { device, added } = bind(context, view.home.id, body.registration, body.name);
-    answer = tagged(deviceAnswer(device), added ? 201 : 200);
+    answer = json(deviceAnswer(context, device), added ? 201 : 200);
     shown = device.id;
   } catch (error) {
     if (!(error instanceof Answered)) throw error;
@@ -143,14 +154,17 @@ export function listDevices(context: Context, request: Incoming, [id]: string[])
   const homeId = itemId(id);
   inHome(context, homeId, principal);
   const shown = page(context.state.devicesOf(homeId), size, after);
-  return json({ devices: shown.items.map(deviceAnswer), next_page_token: shown.next });
+  return json({
+    devices: shown.items.map((device) => deviceAnswer(context, device)),
+    next_page_token: shown.next,
+  });
 }
 
 export function readDevice(context: Context, request: Incoming, ids: string[]): CloudResponse {
   const principal = authenticate(context, request);
   const [homeId, deviceId] = ids.map(itemId);
   inHome(context, homeId, principal);
-  return tagged(deviceAnswer(deviceIn(context, homeId, deviceId)));
+  return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
 
 /** Rename one of the home's devices, for the owner or an admin, if the change is made on its
@@ -164,7 +178,7 @@ export function renameDevice(context: Context, request: Incoming, ids: string[])
   checkEtag(request, brought, etag(device.version), 'the device');
   device.name = name;
   device.version += 1;
-  return tagged(deviceAnswer(device));
+  return json(deviceAnswer(context, device));
 }
 
 /** Remove a device from the home, which revokes it, for the owner or an admin: the cloud
@@ -178,25 +192,100 @@ export function removeDevice(context: Context, request: Incoming, ids: string[])
   return empty(204);
 }
 
+// A device's updates (the app API, Updating a device), which the device decides.
+
+/** Ask the device to install the version that it reports as `available`. */
+export async function installUpdate(context: Context, request: Incoming, ids: string[]) {
+  return askDevice(context, request, ids, () => {
+    const { version } = request.json('update_version_request');
+    return { type: 'update.install', version };
+  });
+}
+
+/** Ask the device to cancel the install of a version while it waits. */
+export async function cancelUpdate(context: Context, request: Incoming, ids: string[]) {
+  return askDevice(context, request, ids, () => {
+    const { version } = request.json('update_version_request');
+    return { type: 'update.cancel', version };
+  });
+}
+
+/** Ask the device to turn its automatic updates on or off, or to follow another channel. */
+export async function configureUpdates(context: Context, request: Incoming, ids: string[]) {
+  return askDevice(context, request, ids, () => {
+    const { automatic, channel } = request.json('update_configure_request');
+    return {
+      type: 'update.configure',
+      ...(automatic === undefined ? {} : { automatic }),
+      ...(channel === undefined ? {} : { channel }),
+    };
+  });
+}
+
+/** One of the update requests, which `read` reads from the body, for the owner or an admin: the
+ *  device as its answer leaves it. */
+async function askDevice(
+  context: Context,
+  request: Incoming,
+  ids: string[],
+  read: () => UpdateRequest,
+): Promise<CloudResponse> {
+  const principal = authenticate(context, request);
+  const asked = read();
+  const [homeId, deviceId] = ids.map(itemId);
+  checkMayManage(inHome(context, homeId, principal).member);
+  const device = deviceIn(context, homeId, deviceId);
+  await relay(context, device, asked);
+  return json(deviceAnswer(context, device));
+}
+
 // The devices' side.
 
+/** How the cloud answers a hello (the cloud link, Hello and Update required): it opens a session
+ *  (`hello`), refuses one whose software it no longer allows, or knows no such device, as its
+ *  token endpoint refuses one that was removed (`invalid_client`). */
+export type HelloAnswer = 'hello' | 'update_required' | 'invalid_client';
+
 /**
- * The device whose key this is opens its control channel, and says what it is in its hello
- * (the cloud link, Hello): false if the cloud holds no device with that key, as its token
- * endpoint refuses one that was removed.
+ * The device whose key this is says what it is in its hello. The cloud keeps what it says, and
+ * opens its session, with `session` as the device's side of it, unless it would refuse its
+ * software, which it keeps all the same, so that the app sees how its update goes.
  */
-export function connect(context: Context, key: PublicJwk, hello: Description): boolean {
+export function connect(
+  context: Context,
+  key: PublicJwk,
+  hello: Hello,
+  session: DeviceSession,
+): HelloAnswer {
   const device = context.state.deviceWithKey(thumbprint(key));
-  if (device === undefined) return false;
-  device.connected = true;
+  if (device === undefined) return 'invalid_client';
   device.description = { kind: hello.kind, model: hello.model, software: hello.software };
-  return true;
+  device.link = hello.link;
+  device.update = hello.update === undefined ? undefined : known(hello.update);
+  if (isRequired(context.state, device.description)) {
+    device.connected = false;
+    device.session = undefined;
+    return 'update_required';
+  }
+  device.connected = true;
+  device.session = session;
+  device.noticed = new Set();
+  notice(context.state, device);
+  return 'hello';
+}
+
+/** The device reports its updates in a `device.changed`, in its session. */
+export function reportUpdate(context: Context, key: PublicJwk, update: UpdateReport): void {
+  const device = context.state.deviceWithKey(thumbprint(key));
+  if (device?.session !== undefined) device.update = known(update);
 }
 
 /** The device's control channel closes, as when it stops. */
 export function disconnect(context: Context, key: PublicJwk): void {
   const device = context.state.deviceWithKey(thumbprint(key));
-  if (device !== undefined) device.connected = false;
+  if (device === undefined) return;
+  device.connected = false;
+  device.session = undefined;
 }
 
 // Helpers.
@@ -209,8 +298,9 @@ function deviceIn(context: Context, homeId: string, deviceId: string): Device {
   return device;
 }
 
-function deviceAnswer(device: Device) {
+function deviceAnswer(context: Context, device: Device) {
   const { description } = device;
+  const update = updateAnswer(context.state, device);
   return {
     id: device.id,
     // Absent for a device that an app of 1.4 registered, until someone names it.
@@ -220,6 +310,8 @@ function deviceAnswer(device: Device) {
       ? {}
       : { kind: description.kind, model: description.model, software: description.software }),
     connected: device.connected,
+    // Absent until its first hello, as its description.
+    ...(update === undefined ? {} : { update }),
     create_time: instant(device.createTime),
     etag: etag(device.version),
   };

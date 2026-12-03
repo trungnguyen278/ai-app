@@ -7,7 +7,16 @@
 import { p256 } from '@noble/curves/nist.js';
 
 import { base64url, checkedBase64url, cryptoRandom, type Random } from '@/src/shared/bytes';
-import type { DeviceDescription, PublicJwk } from '@/src/shared/cloud';
+import {
+  nextVersion,
+  SIMULATED_LINK,
+  SimulatedUpdater,
+  type ChannelFile,
+  type DeviceCloud,
+  type HelloAnswer,
+  type PublicJwk,
+  type SimulatedUpdaterOptions,
+} from '@/src/shared/cloud';
 import { ProtocolError, setupChecked, type Setup } from '@/src/shared/protocols';
 
 import { Channel, context, SealError, sessionKeys } from '../../domain/channel';
@@ -42,12 +51,16 @@ export interface SimulatedNetwork {
 }
 
 /** The server that a device reaches once set-up is over: the simulated cloud, which plays the
- * cloud link's side (`connectDevice`). */
-export interface DeviceServer {
-  /** The device opens its control channel with its key, and says what it is: false if the
-   * server holds no device with that key. */
-  connectDevice(key: PublicJwk, hello: DeviceDescription): boolean;
+ * cloud link's side, serves the update channels' files, which the studio publishes, and allows
+ * the lowest software that the studio sets. */
+export interface DeviceServer extends DeviceCloud {
+  publishChannel(file: ChannelFile): void;
+  setLowest(kind: string, model: string, software: string | undefined): void;
 }
+
+/** How a simulated device updates itself: none of its updater's options but those that it
+ *  gives itself. */
+export type DeviceUpdates = Pick<SimulatedUpdaterOptions, 'step' | 'schedule'>;
 
 /** The code, the discriminator and the salt that a device draws for each attempt. */
 export interface SetupSecret {
@@ -86,6 +99,9 @@ export interface SimulatedDeviceOptions {
   secret?: SetupSecret;
   /** The server at an address, as the device's network reaches it: none by default. */
   reach?: (server: string) => DeviceServer | undefined;
+  /** How it updates itself, once bound: absent, it does not, and its hello says nothing of
+   *  updates (the cloud link, Updates). */
+  updates?: DeviceUpdates;
 }
 
 /** The device's message for people, with each error code it answers. */
@@ -208,6 +224,9 @@ export class SimulatedDevice {
   private current: SimulatedNetwork | null = null;
   private secretNow: SetupSecret;
   private readonly reach: (server: string) => DeviceServer | undefined;
+  private readonly updatesWith: DeviceUpdates | undefined;
+  /** Its updates, once it is bound, if it updates itself. */
+  updater: SimulatedUpdater | null = null;
   /** Whether set-up is open: from the start while the device is not bound, and when the owner
    * asks on it (When set-up is open). */
   private setUp: boolean;
@@ -256,6 +275,7 @@ export class SimulatedDevice {
     this.key = p256.Point.Fn.toBytes(randomScalar(this.random));
     this.secretNow = options.secret ?? drawSecret(this.random);
     this.reach = options.reach ?? (() => undefined);
+    this.updatesWith = options.updates;
     this.setUp = !this.bound;
   }
 
@@ -359,7 +379,13 @@ export class SimulatedDevice {
 
   info(): Record<string, unknown> {
     return {
-      device: { ...this.identity, languages: this.languages, time_zone: this.timeZone },
+      device: {
+        ...this.identity,
+        // The software that it runs now, which an update changes.
+        software: this.updater?.software ?? this.identity.software,
+        languages: this.languages,
+        time_zone: this.timeZone,
+      },
       bound: this.bound,
       network: this.status(),
     };
@@ -427,13 +453,66 @@ export class SimulatedDevice {
       return;
     }
     this.setUp = false;
-    if (this.server !== null && this.current !== null) {
-      const { kind, model, software } = this.identity;
-      if (this.reach(this.server)?.connectDevice(this.jwk(), { kind, model, software })) {
-        this.bound = true;
-      }
+    const server = this.server === null ? undefined : this.reach(this.server);
+    if (server !== undefined && this.current !== null && this.hello(server) !== 'invalid_client') {
+      this.bound = true;
     }
     this.changed();
+  }
+
+  /** It connects to `server`, and says hello: with its updates, if it updates itself. */
+  private hello(server: DeviceServer): HelloAnswer {
+    const { kind, model, software } = this.identity;
+    if (this.updatesWith === undefined) {
+      return server.connectDevice(this.jwk(), { kind, model, software, link: SIMULATED_LINK }, {});
+    }
+    this.updater?.stop();
+    const updater = new SimulatedUpdater({
+      ...this.updatesWith,
+      cloud: server,
+      key: this.jwk(),
+      device: { kind, model, software },
+      onGone: () => this.gone(updater),
+    });
+    this.updater = updater;
+    updater.subscribe(() => this.changed());
+    return updater.connect();
+  }
+
+  /** The cloud revoked it, or knows it no more: it offers set-up again (PROV-3). */
+  private gone(updater: SimulatedUpdater): void {
+    if (this.updater !== updater) return;
+    this.updater = null;
+    this.bound = false;
+    this.openSetUp();
+  }
+
+  /** The studio publishes a release above every one that the device's channel offers, and the
+   *  software that it runs: its version, if the device is bound and updates itself. */
+  publishUpdate(notes: string): string | undefined {
+    const server = this.server === null ? undefined : this.reach(this.server);
+    const { updater } = this;
+    if (server === undefined || updater === null) return undefined;
+    const { kind, model } = this.identity;
+    const { channel } = updater;
+    const file = server.channelFile(channel) ?? { channel, releases: [] };
+    const versions = file.releases
+      .filter((release) => release.kind === kind && release.model === model)
+      .map((release) => release.version);
+    const version = nextVersion([updater.software, ...versions], channel);
+    server.publishChannel({
+      channel,
+      releases: [{ kind, model, version, notes }, ...file.releases],
+    });
+    return version;
+  }
+
+  /** The studio publishes a release, and has the cloud allow no software below it. */
+  requireUpdate(notes: string): void {
+    const version = this.publishUpdate(notes);
+    if (version === undefined) return;
+    const { kind, model } = this.identity;
+    this.reach(this.server!)?.setLowest(kind, model, version);
   }
 
   /** Its public key, as a JWK (RFC 7517): its registration's `jwk`. */

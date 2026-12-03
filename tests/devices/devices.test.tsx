@@ -10,7 +10,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { DeviceScreen, HomeDevices } from '@/src/devices';
 import { HomeScreen, PersonScreen } from '@/src/homes';
-import type { CloudRequest, CloudResponse, DeviceDescription, Transport } from '@/src/shared/cloud';
+import type { CloudRequest, CloudResponse, DeviceHello, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
@@ -30,7 +30,7 @@ const NOW = Date.parse('2026-11-03T08:10:00Z');
 // Whether MF2 isolates a date depends on what the platform's Intl says of its direction, so the
 // texts with one are read without the isolating marks.
 const unmarked = { normalizer: (text: string) => text.replace(/[\u2066-\u2069]/g, '') };
-const LAMP: DeviceDescription = { kind: 'lamp', model: 'lamp-1', software: '2.0.1' };
+const LAMP: DeviceHello = { kind: 'lamp', model: 'lamp-1', software: '2.0.1', link: '3.9' };
 const REMOVE = 'Remove from the home';
 const SAVE = 'Save the name';
 
@@ -60,7 +60,7 @@ async function household() {
     sessions: { linh: linh.secrets, an: people.an.secrets, minh: people.minh.secrets },
     api: linh.api,
     member,
-    async add(name?: string, hello?: DeviceDescription) {
+    async add(name?: string, hello?: DeviceHello) {
       robots += 1;
       const robot = new Robot(`4a4ce4bd-2853-43d8-98dc-${String(robots).padStart(12, '0')}`);
       const { challenge, server } = await linh.api.createDeviceChallenge(home.id);

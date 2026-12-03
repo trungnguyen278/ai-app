@@ -8,6 +8,7 @@ import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, Press, RADIUS, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
 
+import { started } from '../domain/updates';
 import { useDevices } from '../services/devices';
 import { useDeviceNames } from './names';
 
@@ -48,18 +49,31 @@ export function HomeDevices({ home }: { home: App.Home }) {
   );
 }
 
-/** A device in the home: its name, and whether it is online. */
+/**
+ * A device in the home: its name, and whether it is online; or that it needs an update, which
+ * the cloud requires, or is updating, as Apple's Home marks an accessory that updates.
+ */
 function Device({ homeId, device }: { homeId: string; device: App.Device }) {
   const text = useText();
   const nameOf = useDeviceNames();
   const name = nameOf(device);
-  const status = text(device.connected ? 'devices.online' : 'devices.offline');
+  const required = device.update?.required === true;
+  const install = device.update?.install;
+  const status = text(
+    required
+      ? 'devices.required'
+      : install !== undefined && started(install)
+        ? 'devices.updating'
+        : device.connected
+          ? 'devices.online'
+          : 'devices.offline',
+  );
   return (
     <Link href={`/homes/${homeId}/devices/${device.id}`} asChild>
       <Press feedback="light" accessibilityLabel={text('devices.row', { name, status })}>
         <View style={styles.device}>
           <Text>{name}</Text>
-          <Text variant="caption" ink="textMuted">
+          <Text variant="caption" ink={required ? 'danger' : 'textMuted'}>
             {status}
           </Text>
         </View>
