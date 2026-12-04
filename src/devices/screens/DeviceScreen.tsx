@@ -31,7 +31,7 @@ import {
   type Renamable,
 } from '../services/devices';
 import { useDeviceNames } from './names';
-import { RequiredUpdate, Updates } from './Updates';
+import { RequiredUpdate, Updates, type Later } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
@@ -46,11 +46,12 @@ export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: s
 
 function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   const text = useText();
-  const { update_poll, channel_check } = runtimeSettings().devices;
-  const [checking, check] = useCheck(channel_check);
+  const { update_poll, follow_after_request } = runtimeSettings().devices;
+  const [later, follow] = useLater(follow_after_request);
   const devices = useDevices(home.id, {
     interval: update_poll,
-    waits: (devices) => checking || following(devices?.find((each) => each.id === deviceId)),
+    waits: (devices) =>
+      later !== undefined || following(devices?.find((each) => each.id === deviceId)),
   });
   if (devices.isPending) {
     return (
@@ -84,35 +85,37 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       </Screen>
     );
   }
-  return <DeviceView home={home} device={device} checking={checking} onChannel={check} />;
+  return <DeviceView home={home} device={device} checking={later === 'channel'} onLater={follow} />;
 }
 
 /**
- * A while of `seconds` after each `check`, a new one starting it again: while the device reads
- * the channel that it was moved to, which it does once it has answered (the cloud link 3.9,
- * Update requests), so that the page shows what that channel offers.
+ * Why the page reads the device for a while, if it does: for `seconds` after each `follow`, a
+ * new one starting the while again, so that the page shows a request's outcome that comes later.
  */
-function useCheck(seconds: number): [boolean, () => void] {
-  const [started, setStarted] = useState(0);
+function useLater(seconds: number): [Later | undefined, (why: Later) => void] {
+  const [started, setStarted] = useState<{ count: number; why?: Later }>({ count: 0 });
   const [ended, setEnded] = useState(0);
   useEffect(() => {
-    if (started === ended) return;
-    const timer = setTimeout(() => setEnded(started), seconds * 1000);
+    if (started.count === ended) return;
+    const timer = setTimeout(() => setEnded(started.count), seconds * 1000);
     return () => clearTimeout(timer);
   }, [started, ended, seconds]);
-  return [started !== ended, () => setStarted((count) => count + 1)];
+  return [
+    started.count === ended ? undefined : started.why,
+    (why) => setStarted((last) => ({ count: last.count + 1, why })),
+  ];
 }
 
 function DeviceView({
   home,
   device,
   checking,
-  onChannel,
+  onLater,
 }: {
   home: App.Home;
   device: App.Device;
   checking: boolean;
-  onChannel: () => void;
+  onLater: (why: Later) => void;
 }) {
   const text = useText();
   const nameOf = useDeviceNames();
@@ -130,7 +133,7 @@ function DeviceView({
       </View>
       {device.update?.required === true && <RequiredUpdate device={device} name={name} />}
       <About device={device} />
-      <Updates home={home} device={device} name={name} checking={checking} onChannel={onChannel} />
+      <Updates home={home} device={device} name={name} checking={checking} onLater={onLater} />
       {manages && <Remove home={home} device={device} name={name} />}
     </Screen>
   );

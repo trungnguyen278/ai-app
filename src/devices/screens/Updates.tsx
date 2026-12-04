@@ -36,6 +36,19 @@ import { useUpdateRequest, type UpdateRequest } from '../services/devices';
 
 type Translate = ReturnType<typeof useText>;
 
+/**
+ * Why a device's page reads it for a while after a request: its channel changed, and the device
+ * reads the new channel's file once it has answered; or it did not answer in time, and may still
+ * take the request, whose late answer sets its `update` all the same (the cloud link 3.9, Update
+ * requests; the app API 1.11, Updating a device).
+ */
+export type Later = 'channel' | 'answer';
+
+/** Whether the device did not answer in time: the request may have reached it. */
+function unanswered(error: Error): boolean {
+  return error instanceof Unavailable && error.status === 504;
+}
+
 /** What the page tells of a required update: by kind, for a device that installs it by itself. */
 function requiredBy(device: App.Device): string {
   const how = requiredInstall(device.update);
@@ -77,15 +90,15 @@ export function Updates({
   device,
   name,
   checking = false,
-  onChannel,
+  onLater,
 }: {
   home: App.Home;
   device: App.Device;
   name: string;
   /** The device reads its new channel, and the page reads the device again until it has. */
   checking?: boolean;
-  /** Its channel has changed: the device reads the new channel's file once it has answered. */
-  onChannel?: () => void;
+  /** A request's outcome may come later, as the device reports it: the page reads it a while. */
+  onLater?: (why: Later) => void;
 }) {
   const text = useText();
   const request = useUpdateRequest(home.id, device.id);
@@ -101,9 +114,14 @@ export function Updates({
     request.mutate(asked, {
       onSuccess: () => {
         haptic('success');
-        if (asked.action === 'configure' && asked.changes.channel !== undefined) onChannel?.();
+        if (asked.action === 'configure' && asked.changes.channel !== undefined) {
+          onLater?.('channel');
+        }
       },
-      onError: () => haptic('error'),
+      onError: (error) => {
+        haptic('error');
+        if (unanswered(error)) onLater?.('answer');
+      },
     });
   }
 
@@ -383,10 +401,7 @@ function refusal(text: Translate, error: Error, name: string): string {
     if (code !== undefined) return text(`devices.update.refused.${code}`, { name });
     if (error.is('role_required')) return text('devices.device.not_allowed');
   }
-  // The device did not answer in time: the request may have reached it.
-  if (error instanceof Unavailable && error.status === 504) {
-    return text('devices.update.refused.timeout', { name });
-  }
+  if (unanswered(error)) return text('devices.update.refused.timeout', { name });
   return text(failureMessage(error));
 }
 

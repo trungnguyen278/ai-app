@@ -96,10 +96,10 @@
     "devices": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["update_poll", "channel_check"],
+      "required": ["update_poll", "follow_after_request"],
       "properties": {
         "update_poll": { "type": "number", "exclusiveMinimum": 0 },
-        "channel_check": { "type": "number", "exclusiveMinimum": 0 }
+        "follow_after_request": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "app": {

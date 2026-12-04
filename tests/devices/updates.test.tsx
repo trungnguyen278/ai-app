@@ -469,14 +469,14 @@ describe('the requests', () => {
     const bi = await withBi();
     bi.session.reply = answering({ channel: 'beta' });
     const { reads, transport } = counting(bi);
-    const { update_poll, channel_check } = runtimeSettings().devices;
+    const { update_poll, follow_after_request } = runtimeSettings().devices;
     jest.useFakeTimers();
     await look(bi, 'linh', transport);
     await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
     await act(async () => agree(alert));
     expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime((channel_check - update_poll) * 1000);
+      jest.advanceTimersByTime((follow_after_request - update_poll) * 1000);
     });
     expect(screen.getByText(CHECKING, UNMARKED)).toBeOnTheScreen();
     await act(async () => {
@@ -489,6 +489,98 @@ describe('the requests', () => {
     });
     expect(reads.count).toBe(after);
   });
+
+  test('another channel change starts the while again, even once it has ended', async () => {
+    const alert = dialogs();
+    const bi = await withBi();
+    bi.session.reply = answering({ channel: 'beta' });
+    const { update_poll, follow_after_request } = runtimeSettings().devices;
+    const beta = () => screen.getByRole('radio', { name: /^Beta/ });
+    const stable = () => screen.getByRole('radio', { name: /^Stable/ });
+    jest.useFakeTimers();
+    await look(bi);
+    await fireEvent.press(beta());
+    await act(async () => agree(alert));
+    expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime((follow_after_request - update_poll) * 1000);
+    });
+    bi.session.reply = answering({ channel: 'stable' });
+    await fireEvent.press(stable());
+    await waitFor(() => expect(stable()).toBeChecked());
+    await act(async () => {
+      jest.advanceTimersByTime((follow_after_request - update_poll) * 1000);
+    });
+    expect(screen.getByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(update_poll * 1000);
+    });
+    expect(await screen.findByText('Bi is up to date.', UNMARKED)).toBeOnTheScreen();
+    bi.session.reply = answering({ channel: 'beta' });
+    await fireEvent.press(beta());
+    await act(async () => agree(alert));
+    expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+  });
+
+  test(
+    'a request that the device did not answer in time: the page reads it a while, for its late answer',
+    async () => {
+      const alert = dialogs();
+      const bi = await withBi();
+      const { reads, transport } = counting(bi, (request) =>
+        request.target.endsWith(':configureUpdates')
+          ? { status: 504, headers: {}, body: new Uint8Array() }
+          : undefined,
+      );
+      await look(bi, 'linh', transport);
+      const before = reads.count;
+      await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
+      await act(async () => agree(alert));
+      expect(
+        await screen.findByText(
+          'Bi did not answer in time. The page shows what it reports now.',
+          UNMARKED,
+        ),
+      ).toBeOnTheScreen();
+      await waitFor(() => expect(reads.count).toBeGreaterThan(before));
+      // Whether its channel changed is not known yet: the page does not say that it checks one.
+      expect(screen.queryByText(CHECKING, UNMARKED)).toBeNull();
+      // The request reaches the device late, and its answer sets its update at the cloud.
+      bi.report({ channel: 'beta', available: '0.9.0-beta.1' });
+      expect(
+        await screen.findByText('Version 0.9.0-beta.1 is available.', UNMARKED, {
+          timeout: 2 * POLL,
+        }),
+      ).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: /^Beta/ })).toBeChecked();
+    },
+    POLLING,
+  );
+
+  test.each([
+    ['a refusal', 409, 'This update is no longer offered. The page shows what Bi reports now.'],
+    ['a cloud that cannot serve', 503, 'The cloud cannot serve just now. Try again later.'],
+  ])(
+    '%s: said, the device read once, and not followed',
+    async (_, status, said) => {
+      const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } });
+      bi.session.reply = async () => ({ error: 'update_unavailable' });
+      const { reads, transport } = counting(bi, (request) =>
+        status === 503 && request.target.endsWith(':installUpdate')
+          ? { status, headers: {}, body: new Uint8Array() }
+          : undefined,
+      );
+      await look(bi, 'linh', transport);
+      const before = reads.count;
+      await fireEvent.press(screen.getByRole('button', INSTALL));
+      expect(await screen.findByText(said, UNMARKED)).toBeOnTheScreen();
+      await waitFor(() => expect(reads.count).toBeGreaterThan(before));
+      const after = reads.count;
+      await act(async () => pause(1.5 * POLL));
+      expect(reads.count).toBe(after);
+    },
+    POLLING,
+  );
 
   test('while the device is asked to install, Install now is busy, and nothing else is offered', async () => {
     const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } });

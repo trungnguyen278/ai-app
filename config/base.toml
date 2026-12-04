@@ -118,11 +118,12 @@ hidden = true
 # as it comes (the cloud link, Updates), and the app follows it by reading the device while it
 # shows it (the app API, Updating a device).
 update_poll = 2
-# Seconds that the page reads a device again, every update_poll, after its channel changes: the
-# device answers first, then reads the new channel's file (the cloud link 3.9, Update requests),
-# which may offer it a version. As long as the cloud waits for a device to answer a request
+# Seconds that the page reads a device again, every update_poll, after a request whose outcome
+# the device may report later: a channel change, whose new channel's file the device reads once
+# it has answered, and a request that it did not answer in time, which may still reach it (the
+# cloud link 3.9, Update requests). As long as the cloud waits for a device to answer a request
 # ([cloud.simulated] device_answer_timeout, the app API 1.11).
-channel_check = 10
+follow_after_request = 10
 
 [cloud]
 # The cloud that the app talks to (ADR-0004, decision 6): "simulated", the app API run inside

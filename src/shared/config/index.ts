@@ -71,8 +71,11 @@ export interface SimulatedSetupSettings {
 export interface DevicesSettings {
   /** Seconds between reads of a device whose page shows it updating, or required to update. */
   update_poll: number;
-  /** Seconds that a device's page reads it again after its channel changes. */
-  channel_check: number;
+  /**
+   * Seconds that a device's page reads it again after a request whose outcome it may report
+   * later: a channel change, or a request that it did not answer in time.
+   */
+  follow_after_request: number;
 }
 
 /** The settings app.config.ts puts in Expo's `extra`, from config/. */
