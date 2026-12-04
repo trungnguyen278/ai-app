@@ -407,9 +407,23 @@ const PROVIDERS: Record<string, 'google' | 'apple'> = {
   'https://appleid.apple.com': 'apple',
 };
 
-function example(name: string): Step[] {
+function exchange(name: string): { messages: Step[]; cloud_link?: Record<string, string> } {
   const path = join(__dirname, '..', '..', '..', 'platform', 'protocols', 'app', 'examples');
-  return JSON.parse(readFileSync(join(path, `${name}.json`), 'utf8')).messages;
+  return JSON.parse(readFileSync(join(path, `${name}.json`), 'utf8'));
+}
+
+function example(name: string): Step[] {
+  return exchange(name).messages;
+}
+
+/**
+ * The version of the cloud link that `device` speaks in the exchange `name`, which says what the
+ * cloud's answers carry (the app API, its examples' `cloud_link`).
+ */
+function linkOf(name: string, device: string): string {
+  const link = exchange(name).cloud_link?.[device];
+  if (link === undefined) throw new Error(`${name}.json names no cloud link for its device`);
+  return link;
 }
 
 const LINH = { email: 'linh@example.com', name: 'Linh' };
@@ -537,9 +551,8 @@ const BI = '4a4ce4bd-2853-43d8-98dc-3dc06daec6e5';
 
 test('updates.json: a robot that the cloud refuses until it installs the update it requires', async () => {
   const replay = await withBi();
-  // Its hellos speak the cloud link 3.8: the example's device has no `channels` and no
-  // `actions`, which the cloud gives a device of 3.9 that reports `update`.
-  const robot = new UpdatingRobot(replay.cloud, BI, '3.8', '0.6.1', {
+  replay.cloud.publishChannel(channelFile('stable'));
+  const robot = new UpdatingRobot(replay.cloud, BI, linkOf('updates', BI), '0.6.1', {
     channel: 'stable',
     automatic: false,
   });
@@ -560,7 +573,7 @@ test('update-requests.json: installing, joining the beta, cancelling, and reques
   });
   replay.cloud.publishChannel(channelFile('stable'));
   replay.cloud.publishChannel(channelFile('beta'));
-  robot = new UpdatingRobot(replay.cloud, BI, '3.9', '0.6.3', {
+  robot = new UpdatingRobot(replay.cloud, BI, linkOf('update-requests', BI), '0.6.3', {
     channel: 'stable',
     channels: ['stable', 'beta'],
     automatic: false,

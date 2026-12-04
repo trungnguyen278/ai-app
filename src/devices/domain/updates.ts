@@ -125,10 +125,6 @@ export function offers(device: App.Device, manages: boolean): Offers {
 }
 
 /**
- * Whether the device would take requests, if it were connected: what a page says of a device
- * that is not, whose controls come back once it is.
- */
-/**
  * Whether the device installs an update that the cloud requires whatever its automatic updates:
  * a device of the cloud link 3.9 or later that updates itself, which the cloud marks with the
  * requests that it takes, `actions` (the app API 1.11, Reading a home's devices).
@@ -152,6 +148,10 @@ export function requiredInstall(update: App.UpdateState | undefined): RequiredIn
   return update.automatic === false ? 'asked' : 'elsewhere';
 }
 
+/**
+ * Whether the device would take requests, if it were connected: what a page says of a device
+ * that is not, whose controls come back once it is.
+ */
 export function takesRequests(device: App.Device): boolean {
   const update = device.update;
   return update !== undefined && !update.required && (update.actions ?? []).length > 0;

@@ -43,7 +43,7 @@ export interface Settings {
   session: { refresh_margin: number };
   queries: { retries: number; stale_time: number };
   setup: { answer_timeout: number };
-  devices: { update_poll: number; channel_check: number };
+  devices: { update_poll: number; follow_after_request: number };
   cloud: {
     address: string;
     plain_http: boolean;
