@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+// What a device's page knows of a request whose outcome may come after the cloud's answer, and
+// so how long it reads the device again (the app API 1.12, Updating a device: An outcome that
+// comes later; the cloud link 3.9, Update requests).
+
+/**
+ * What the cloud's answer to a request leaves the page knowing of what comes later:
+ * - `channel`: the device answered a change of its channel, and reads the new channel's file
+ *   next, which may offer it a version;
+ * - `unanswered`: the device did not answer in time (`504`). The request may still reach it,
+ *   whose late answer sets its `update` all the same. `channel` is the channel that the request
+ *   asked for, if it did.
+ *
+ * A refusal leaves nothing to come: the one read after it shows what the device reports.
+ */
+export type Outcome = { kind: 'channel' } | { kind: 'unanswered'; channel?: string };
+
+/**
+ * A while of reads, which runs from its latest start until the time after that start is up:
+ * each start counts one, and the page tells the while which start's time is up.
+ */
+export interface While {
+  started: number;
+  ended: number;
+}
+
+/** The page's whiles of reads after requests, each with its own time. */
+export interface Later {
+  /** The device reads its new channel's file: the page says that it checks for updates. */
+  checks: While;
+  /** A request that the device did not answer in time may still reach it. */
+  waits: While;
+  /** The channel that such a request asked for, while `waits` runs and no read shows it yet. */
+  asked?: string;
+}
+
+export type LaterEvent =
+  /** The cloud answered a request: `outcome` may come later. */
+  | { type: 'answered'; outcome: Outcome }
+  /** The time after the `count`th start of `which` is up. */
+  | { type: 'ended'; which: 'checks' | 'waits'; count: number }
+  /** A read shows the device on `channel`. */
+  | { type: 'read'; channel: string | undefined };
+
+export const NOTHING_LATER: Later = {
+  checks: { started: 0, ended: 0 },
+  waits: { started: 0, ended: 0 },
+};
+
+/** Whether `span` runs. */
+export function runs(span: While): boolean {
+  return span.started !== span.ended;
+}
+
+/** Whether the page reads the device again for something that may come later. */
+export function readsLater(later: Later): boolean {
+  return runs(later.checks) || runs(later.waits);
+}
+
+/**
+ * Whether a read that shows the device on `channel` shows a channel change come late: the
+ * request that the device did not answer in time reached it, and it reads the channel's file now,
+ * as after a change that it answered in time.
+ */
+export function movedLate(later: Later, channel: string | undefined): boolean {
+  return later.asked !== undefined && channel === later.asked;
+}
+
+/**
+ * What the page knows after `event`. Each while has its own time, so that one request's outcome
+ * changes nothing that the page knows of another's:
+ * - a channel change answered starts `checks` again, and says where the device is;
+ * - a request not answered in time starts `waits` again; it keeps the channel asked before, which
+ *   may still come, unless it asks for one itself;
+ * - a read that shows a late channel change starts `checks` from that read, since the device
+ *   reads the channel's file only once it has the request (the cloud link's update-requests.json:
+ *   its answer first, with the channel, then what the channel offers).
+ */
+export function nextLater(later: Later, event: LaterEvent): Later {
+  switch (event.type) {
+    case 'answered': {
+      const { outcome } = event;
+      if (outcome.kind === 'channel') {
+        return { checks: start(later.checks), waits: later.waits };
+      }
+      return {
+        checks: later.checks,
+        waits: start(later.waits),
+        asked: outcome.channel ?? later.asked,
+      };
+    }
+    case 'ended': {
+      const span = later[event.which];
+      if (span.started !== event.count) return later;
+      const ended = { started: span.started, ended: span.started };
+      return event.which === 'checks'
+        ? { ...later, checks: ended }
+        : { checks: later.checks, waits: ended };
+    }
+    case 'read':
+      if (!movedLate(later, event.channel)) return later;
+      return { checks: start(later.checks), waits: later.waits };
+  }
+}
+
+function start(span: While): While {
+  return { started: span.started + 1, ended: span.ended };
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState, type Dispatch } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { mayManage, OneHome } from '@/src/homes';
@@ -22,6 +22,17 @@ import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
 
 import { kindOf } from '../domain/kinds';
+import {
+  movedLate,
+  nextLater,
+  NOTHING_LATER,
+  readsLater,
+  runs,
+  type Later,
+  type LaterEvent,
+  type Outcome,
+  type While,
+} from '../domain/later';
 import { following } from '../domain/updates';
 import {
   isRenamable,
@@ -31,14 +42,15 @@ import {
   type Renamable,
 } from '../services/devices';
 import { useDeviceNames } from './names';
-import { RequiredUpdate, Updates, type Later } from './Updates';
+import { RequiredUpdate, Updates } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
  * online, an update that the cloud requires, what it is, its updates, and, for the owner and
  * admins, renaming it and removing it from the home. Two devices may share a name: their pages
  * tell them apart. While the device updates, or must, the page reads it again every
- * `update_poll` seconds, to follow its install (the app API, Updating a device).
+ * `update_poll` seconds, to follow its install, and so for a while after a request whose outcome
+ * may come later (the app API 1.12, Updating a device).
  */
 export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: string }) {
   return <OneHome homeId={homeId}>{(home) => <Device home={home} deviceId={deviceId} />}</OneHome>;
@@ -47,12 +59,17 @@ export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: s
 function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   const text = useText();
   const { update_poll, follow_after_request } = runtimeSettings().devices;
-  const [later, follow] = useLater(follow_after_request);
+  const [later, tell] = useLater(follow_after_request);
   const devices = useDevices(home.id, {
     interval: update_poll,
     waits: (devices) =>
-      later !== undefined || following(devices?.find((each) => each.id === deviceId)),
+      readsLater(later) || following(devices?.find((each) => each.id === deviceId)),
   });
+  // A read that shows a channel change come late starts the device's check from that read. The
+  // state follows the read as the page renders, as React adjusts state that follows a prop
+  // (react.dev, You Might Not Need an Effect, "Adjusting some state when a prop changes").
+  const channel = devices.data?.find((each) => each.id === deviceId)?.update?.channel;
+  if (movedLate(later, channel)) tell({ type: 'read', channel });
   if (devices.isPending) {
     return (
       <Screen style={styles.page}>
@@ -85,25 +102,41 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       </Screen>
     );
   }
-  return <DeviceView home={home} device={device} checking={later === 'channel'} onLater={follow} />;
+  return (
+    <DeviceView
+      home={home}
+      device={device}
+      checking={runs(later.checks)}
+      onLater={(outcome) => tell({ type: 'answered', outcome })}
+    />
+  );
 }
 
 /**
- * Why the page reads the device for a while, if it does: for `seconds` after each `follow`, a
- * new one starting the while again, so that the page shows a request's outcome that comes later.
+ * What the page knows of requests whose outcome may come later (`nextLater`), each while lasting
+ * `seconds` after its latest start, as the app API asks: at least as long as the cloud waits for
+ * a device's answer.
  */
-function useLater(seconds: number): [Later | undefined, (why: Later) => void] {
-  const [started, setStarted] = useState<{ count: number; why?: Later }>({ count: 0 });
-  const [ended, setEnded] = useState(0);
+function useLater(seconds: number): [Later, Dispatch<LaterEvent>] {
+  const [later, tell] = useReducer(nextLater, NOTHING_LATER);
+  useTimeUp(later.checks, 'checks', seconds, tell);
+  useTimeUp(later.waits, 'waits', seconds, tell);
+  return [later, tell];
+}
+
+/** Tells the page when the time of `span`'s latest start is up, `seconds` after it. */
+function useTimeUp(
+  span: While,
+  which: 'checks' | 'waits',
+  seconds: number,
+  dispatch: Dispatch<LaterEvent>,
+) {
   useEffect(() => {
-    if (started.count === ended) return;
-    const timer = setTimeout(() => setEnded(started.count), seconds * 1000);
+    if (!runs(span)) return;
+    const count = span.started;
+    const timer = setTimeout(() => dispatch({ type: 'ended', which, count }), seconds * 1000);
     return () => clearTimeout(timer);
-  }, [started, ended, seconds]);
-  return [
-    started.count === ended ? undefined : started.why,
-    (why) => setStarted((last) => ({ count: last.count + 1, why })),
-  ];
+  }, [span, which, seconds, dispatch]);
 }
 
 function DeviceView({
@@ -115,7 +148,7 @@ function DeviceView({
   home: App.Home;
   device: App.Device;
   checking: boolean;
-  onLater: (why: Later) => void;
+  onLater: (outcome: Outcome) => void;
 }) {
   const text = useText();
   const nameOf = useDeviceNames();

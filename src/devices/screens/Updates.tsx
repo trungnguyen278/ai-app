@@ -18,6 +18,7 @@ import {
 import type { App } from '@/src/shared/protocols';
 
 import { kindOf } from '../domain/kinds';
+import type { Outcome } from '../domain/later';
 import {
   channelName,
   channelsOf,
@@ -35,14 +36,6 @@ import {
 import { useUpdateRequest, type UpdateRequest } from '../services/devices';
 
 type Translate = ReturnType<typeof useText>;
-
-/**
- * Why a device's page reads it for a while after a request: its channel changed, and the device
- * reads the new channel's file once it has answered; or it did not answer in time, and may still
- * take the request, whose late answer sets its `update` all the same (the cloud link 3.9, Update
- * requests; the app API 1.11, Updating a device).
- */
-export type Later = 'channel' | 'answer';
 
 /** Whether the device did not answer in time: the request may have reached it. */
 function unanswered(error: Error): boolean {
@@ -98,7 +91,7 @@ export function Updates({
   /** The device reads its new channel, and the page reads the device again until it has. */
   checking?: boolean;
   /** A request's outcome may come later, as the device reports it: the page reads it a while. */
-  onLater?: (why: Later) => void;
+  onLater?: (outcome: Outcome) => void;
 }) {
   const text = useText();
   const request = useUpdateRequest(home.id, device.id);
@@ -115,12 +108,14 @@ export function Updates({
       onSuccess: () => {
         haptic('success');
         if (asked.action === 'configure' && asked.changes.channel !== undefined) {
-          onLater?.('channel');
+          onLater?.({ kind: 'channel' });
         }
       },
       onError: (error) => {
         haptic('error');
-        if (unanswered(error)) onLater?.('answer');
+        if (!unanswered(error)) return;
+        const channel = asked.action === 'configure' ? asked.changes.channel : undefined;
+        onLater?.({ kind: 'unanswered', channel });
       },
     });
   }

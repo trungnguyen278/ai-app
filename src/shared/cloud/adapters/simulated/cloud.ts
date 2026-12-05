@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The simulated cloud (ADR-0004, decision 3): the app API 1.11 in memory, behind the transport
+// The simulated cloud (ADR-0004, decision 3): the app API 1.12 in memory, behind the transport
 // port, as ai-cloud serves it. The development app runs on it with no cloud, and the tests run
 // on it end to end; ai-platform's examples are replayed against it, as against ai-cloud, so
 // that it keeps to the protocol. It is a development cloud: its provider signs anyone in, and it
