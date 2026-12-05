@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { useEffect, useReducer, useState, type Dispatch } from 'react';
+import { useEffect, useReducer, useState, type Dispatch, type ReactNode } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { mayManage, OneHome } from '@/src/homes';
@@ -68,7 +68,8 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   // A read that shows a channel change come late starts the device's check from that read. The
   // state follows the read as the page renders, as React adjusts state that follows a prop
   // (react.dev, You Might Not Need an Effect, "Adjusting some state when a prop changes").
-  const channel = devices.data?.find((each) => each.id === deviceId)?.update?.channel;
+  const device = devices.data?.find((each) => each.id === deviceId);
+  const channel = device?.update?.channel;
   if (movedLate(later, channel)) tell({ type: 'read', channel });
   if (devices.isPending) {
     return (
@@ -80,7 +81,12 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       </Screen>
     );
   }
-  if (devices.isError) {
+  // The error page is for a page that has nothing to show: no read yet, or a list read before
+  // the device was in it, which a failed read cannot tell from a device gone. A read that fails
+  // once the device is known keeps the page, and says in place that it may be out of date
+  // (TanStack Query's `isLoadingError` and `isRefetchError`; TkDodo, "Status Checks in React
+  // Query").
+  if (devices.isLoadingError || (device === undefined && devices.isRefetchError)) {
     return (
       <Screen style={styles.page}>
         <Notice role="alert" ink="danger">
@@ -94,7 +100,6 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       </Screen>
     );
   }
-  const device = devices.data.find((each) => each.id === deviceId);
   if (device === undefined) {
     return (
       <Screen style={styles.page}>
@@ -108,7 +113,52 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       device={device}
       checking={runs(later.checks)}
       onLater={(outcome) => tell({ type: 'answered', outcome })}
+      outdated={
+        devices.isRefetchError && (
+          <Outdated
+            error={devices.error}
+            busy={devices.isFetching}
+            onRefresh={() => void devices.refetch()}
+          />
+        )
+      }
     />
+  );
+}
+
+/**
+ * What the page says above what it last read when a read in the background fails: that it may be
+ * out of date, why, and a way to read it again at once. The page keeps its content, with "a little
+ * background error indicator", as TanStack Query's maintainer advises (TkDodo, "Status Checks in
+ * React Query"). It goes with the next read that succeeds.
+ */
+function Outdated({
+  error,
+  busy,
+  onRefresh,
+}: {
+  error: unknown;
+  busy: boolean;
+  onRefresh: () => void;
+}) {
+  const text = useText();
+  return (
+    <View style={styles.section}>
+      <View style={styles.fact}>
+        <Notice role="status" ink="danger">
+          {text('devices.device.outdated')}
+        </Notice>
+        <Text variant="caption" ink="textMuted">
+          {text(failureMessage(error))}
+        </Text>
+      </View>
+      <Button
+        variant="secondary"
+        label={text('devices.device.refresh')}
+        busy={busy}
+        onPress={onRefresh}
+      />
+    </View>
   );
 }
 
@@ -144,11 +194,14 @@ function DeviceView({
   device,
   checking,
   onLater,
+  outdated,
 }: {
   home: App.Home;
   device: App.Device;
   checking: boolean;
   onLater: (outcome: Outcome) => void;
+  /** What the page says when its latest read failed, if it did. */
+  outdated: ReactNode;
 }) {
   const text = useText();
   const nameOf = useDeviceNames();
@@ -156,6 +209,7 @@ function DeviceView({
   const name = nameOf(device);
   return (
     <Screen scroll style={styles.page}>
+      {outdated}
       <View style={styles.heading}>
         {manages && isRenamable(device) ? (
           <NameField homeId={home.id} device={device} name={name} />
