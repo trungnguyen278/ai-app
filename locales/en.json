@@ -107,6 +107,8 @@
   "devices.device.title": "A device in the home",
   "devices.device.loading": "Loading this device",
   "devices.device.missing": "This device is no longer in the home.",
+  "devices.device.outdated": "This page may be out of date.",
+  "devices.device.refresh": "Refresh",
   "devices.device.name": "Name in this home",
   "devices.device.name.hint": "As everyone in the home sees it.",
   "devices.device.name.error": "Type a name of up to 100 characters.",

@@ -73,7 +73,7 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 ### The interface
 
 - Nothing blocks the interface: network, Bluetooth and storage work asynchronously.
-- A page drawn from a query shows its error page only when the query never succeeded (TanStack's `isLoadingError`). A background read that fails keeps the page, and with it what lives under it: a set-up's session once ended when the homes could not be read again.
+- A page drawn from a query shows its error page only when the query never succeeded (TanStack's `isLoadingError`). A background read that fails keeps the page, and with it what lives under it: a set-up's session once ended when the homes could not be read again, and a device's page once lost the install it followed. The page then says in place that it may be out of date, and why, with a way to read again (TanStack's `isRefetchError`), as the device's page does. A page of one item, drawn from a list read before the item was added, has nothing to show either: when a read fails it shows the error page, not that the item is gone, which a failed read cannot tell (the device's page did so after set-up, with no way to read again).
 - Every text comes from the catalogs, and layouts hold longer translations and larger text sizes.
 - A catalog's text that becomes data, such as a default name the person may keep or a message they send, comes from `usePlainText`: MF2 isolates every value with invisible marks, which would be stored with it.
 - Dates, numbers and plurals are formatted by the catalogs' messages (`:datetime`, `:number`, `.match`), never by hand. The catalogs load the polyfills of what Hermes lacks (ADR-0008): a new catalog's language brings its plural rules to `src/shared/catalog/intl.ts`.
