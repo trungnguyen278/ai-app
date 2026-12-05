@@ -123,7 +123,7 @@ update_poll = 2
 # it has answered, counted again from the read that shows a change come late; and a request that
 # it did not answer in time, which may still reach it (the cloud link 3.9, Update requests). At
 # least as long as the cloud waits for a device to answer a request, as the app API 1.12 asks
-# ([cloud.simulated] device_answer_timeout).
+# ([cloud.simulated] device_answer_timeout): loading the settings fails otherwise.
 follow_after_request = 10
 
 [cloud]

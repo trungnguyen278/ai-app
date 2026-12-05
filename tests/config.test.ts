@@ -89,6 +89,36 @@ test.each([
   expect(() => loadSettings('production', directory)).toThrow(problem);
 });
 
+describe("a device's page follows a request at least as long as the cloud waits for the device (the app API 1.12)", () => {
+  /** The settings with these two, on top of every other one as it is. */
+  function withTimes(follow: number, wait: number) {
+    writeFileSync(
+      join(directory, 'local.toml'),
+      `[devices]\nfollow_after_request = ${follow}\n\n[cloud.simulated]\ndevice_answer_timeout = ${wait}\n`,
+    );
+    return () => loadSettings('production', directory);
+  }
+
+  test.each([
+    ['shorter than the wait', 9, 10],
+    ['shorter than a longer wait', 20, 21],
+  ])('%s stops the build, named, without the values', (_, follow, wait) => {
+    expect(withTimes(follow, wait)).toThrow(
+      new Error(
+        'configuration: /devices/follow_after_request must be at least ' +
+          '/cloud/simulated/device_answer_timeout (the app API 1.12)',
+      ),
+    );
+  });
+
+  test.each([
+    ['as long as the wait', 10, 10],
+    ['as long as a shorter wait', 3, 3],
+  ])('%s is enough', (_, follow, wait) => {
+    expect(withTimes(follow, wait)().devices.follow_after_request).toBe(follow);
+  });
+});
+
 test('a problem never shows the value', () => {
   writeFileSync(join(directory, 'local.toml'), '[app]\nandroid_package = "s3cr3t!"\n');
   expect(() => loadSettings('production', directory)).toThrow(/^(?!.*s3cr3t).*$/s);
