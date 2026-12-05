@@ -123,6 +123,34 @@ function counting(bi: Bi, instead?: (request: CloudRequest) => CloudResponse | u
   return { reads, transport };
 }
 
+/** The cloud's answer when the device did not answer in time. */
+const GATEWAY: CloudResponse = { status: 504, headers: {}, body: new Uint8Array() };
+const TIMEOUT = 'Bi did not answer in time. The page shows what it reports now.';
+
+/**
+ * Linh's way to the cloud, which counts her page's reads, and on which her update requests get
+ * no answer in time while `late.on` says so.
+ */
+function timingOut(bi: Bi) {
+  const late = { on: true };
+  const counted = counting(bi, (request) =>
+    late.on && request.method === 'POST' && request.target.includes(':') ? GATEWAY : undefined,
+  );
+  return { late, ...counted };
+}
+
+/**
+ * `ms` of fake time, in small steps: TanStack Query tells the page of a read in a timer of its
+ * own, which a single long step would pass over before the read has landed.
+ */
+async function advance(ms: number) {
+  for (let done = 0; done < ms; done += 100) {
+    await act(async () => {
+      jest.advanceTimersByTime(Math.min(100, ms - done));
+    });
+  }
+}
+
 /** Linh makes Minh an admin of her home, or a member again. */
 async function makeMinh(bi: Bi, role: 'admin' | 'member') {
   const { members } = await bi.linh.api.members(bi.home.id);
@@ -522,40 +550,80 @@ describe('the requests', () => {
     expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
   });
 
-  test(
-    'a request that the device did not answer in time: the page reads it a while, for its late answer',
-    async () => {
-      const alert = dialogs();
-      const bi = await withBi();
-      const { reads, transport } = counting(bi, (request) =>
-        request.target.endsWith(':configureUpdates')
-          ? { status: 504, headers: {}, body: new Uint8Array() }
-          : undefined,
-      );
-      await look(bi, 'linh', transport);
-      const before = reads.count;
-      await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
-      await act(async () => agree(alert));
-      expect(
-        await screen.findByText(
-          'Bi did not answer in time. The page shows what it reports now.',
-          UNMARKED,
-        ),
-      ).toBeOnTheScreen();
-      await waitFor(() => expect(reads.count).toBeGreaterThan(before));
-      // Whether its channel changed is not known yet: the page does not say that it checks one.
-      expect(screen.queryByText(CHECKING, UNMARKED)).toBeNull();
-      // The request reaches the device late, and its answer sets its update at the cloud.
-      bi.report({ channel: 'beta', available: '0.9.0-beta.1' });
-      expect(
-        await screen.findByText('Version 0.9.0-beta.1 is available.', UNMARKED, {
-          timeout: 2 * POLL,
-        }),
-      ).toBeOnTheScreen();
-      expect(screen.getByRole('radio', { name: /^Beta/ })).toBeChecked();
-    },
-    POLLING,
-  );
+  test('a channel change not answered in time: the page checks from the read that shows it come', async () => {
+    const alert = dialogs();
+    const bi = await withBi();
+    const { reads, transport } = timingOut(bi);
+    const { update_poll, follow_after_request } = runtimeSettings().devices;
+    jest.useFakeTimers();
+    await look(bi, 'linh', transport);
+    await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
+    await act(async () => agree(alert));
+    expect(await screen.findByText(TIMEOUT, UNMARKED)).toBeOnTheScreen();
+    // Whether its channel changed is not known yet: the page does not say that it checks one.
+    expect(screen.queryByText(CHECKING, UNMARKED)).toBeNull();
+    // The request reaches the device late, which answers as the cloud link's
+    // update-requests.json has it: first its channel, with nothing available yet...
+    const answer = 6000;
+    await advance(answer);
+    bi.report({ channel: 'beta' });
+    // The reads drift a little, since each one starts the next poll: a poll and a half.
+    const seen = 1.5 * update_poll * 1000;
+    await advance(seen);
+    expect(screen.getByRole('radio', { name: /^Beta/ })).toBeChecked();
+    expect(screen.getByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+    // ...then what the channel's file offers, once it has read it: a second after the while
+    // that followed the 504, within the one that its answer started.
+    await advance((follow_after_request + 1) * 1000 - answer - seen);
+    bi.report({ channel: 'beta', available: '0.9.0-beta.1' });
+    await advance(2 * update_poll * 1000);
+    expect(screen.getByText('Version 0.9.0-beta.1 is available.', UNMARKED)).toBeOnTheScreen();
+    // Then the page stops reading it.
+    await advance(follow_after_request * 1000);
+    const after = reads.count;
+    await advance(3 * update_poll * 1000);
+    expect(reads.count).toBe(after);
+  });
+
+  test('a request not answered in time within a channel check: the page still says the device checks', async () => {
+    const alert = dialogs();
+    const bi = await withBi();
+    bi.session.reply = answering({ channel: 'beta' });
+    const { late, transport } = timingOut(bi);
+    late.on = false;
+    jest.useFakeTimers();
+    await look(bi, 'linh', transport);
+    await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
+    await act(async () => agree(alert));
+    expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+    await advance(2000);
+    late.on = true;
+    await fireEvent.press(screen.getByRole('switch', { name: 'Automatic updates' }));
+    expect(await screen.findByText(TIMEOUT, UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+    // The check ends in its own time, which the other request did not start again.
+    const { follow_after_request } = runtimeSettings().devices;
+    await advance((follow_after_request - 1) * 1000);
+    expect(screen.getByText('Bi is up to date.', UNMARKED)).toBeOnTheScreen();
+  });
+
+  test('a channel change not answered in time, then answered when asked again: the page says it checks', async () => {
+    const alert = dialogs();
+    const bi = await withBi();
+    bi.session.reply = answering({ channel: 'beta' });
+    const { late, transport } = timingOut(bi);
+    jest.useFakeTimers();
+    await look(bi, 'linh', transport);
+    await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
+    await act(async () => agree(alert));
+    expect(await screen.findByText(TIMEOUT, UNMARKED)).toBeOnTheScreen();
+    expect(screen.queryByText(CHECKING, UNMARKED)).toBeNull();
+    await advance(2000);
+    late.on = false;
+    await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
+    await act(async () => agree(alert));
+    expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
+  });
 
   test.each([
     ['a refusal', 409, 'This update is no longer offered. The page shows what Bi reports now.'],
