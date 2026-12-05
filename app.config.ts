@@ -130,6 +130,15 @@ export function loadSettings(
         "developer's own machine (SEC-1)",
     );
   }
+  // A rule between two settings, which JSON Schema cannot state: a device's page follows a
+  // request at least as long as the cloud waits for the device's answer (the app API 1.12,
+  // Updating a device, An outcome that comes later).
+  if (settings.devices.follow_after_request < settings.cloud.simulated.device_answer_timeout) {
+    throw new Error(
+      'configuration: /devices/follow_after_request must be at least ' +
+        '/cloud/simulated/device_answer_timeout (the app API 1.12)',
+    );
+  }
   return settings;
 }
 

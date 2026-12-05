@@ -99,7 +99,11 @@
       "required": ["update_poll", "follow_after_request"],
       "properties": {
         "update_poll": { "type": "number", "exclusiveMinimum": 0 },
-        "follow_after_request": { "type": "number", "exclusiveMinimum": 0 }
+        "follow_after_request": {
+          "description": "At least cloud.simulated.device_answer_timeout, as the app API 1.12 asks: loadSettings checks it",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
       }
     },
     "app": {
