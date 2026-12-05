@@ -15,7 +15,9 @@ import type {
   UpdateAnswer,
   UpdateRequest,
 } from '@/src/shared/cloud';
+import { devicesOf } from '@/src/devices/domain/keys';
 import { runtimeSettings } from '@/src/shared/config';
+import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
 import { renderScreen } from '../render';
@@ -137,6 +139,32 @@ function timingOut(bi: Bi) {
     late.on && request.method === 'POST' && request.target.includes(':') ? GATEWAY : undefined,
   );
   return { late, ...counted };
+}
+
+/** The cloud's answer when it cannot serve. */
+const UNSERVED: CloudResponse = { status: 503, headers: {}, body: new Uint8Array() };
+const OUTDATED = 'This page may be out of date.';
+const CANNOT_SERVE = 'The cloud cannot serve just now. Try again later.';
+const REFRESH = { name: 'Refresh' };
+const MISSING = 'This device is no longer in the home.';
+/**
+ * Fake time in which a read and its retries all fail: TanStack Query waits a second before the
+ * first retry, and twice as long before each next (its `defaultRetryDelay`).
+ */
+const RETRIED = 1000 * 2 ** runtimeSettings().queries.retries;
+
+/**
+ * Linh's way to the cloud, which counts her page's reads, and cannot serve its reads of the
+ * devices while `down.on` says so.
+ */
+function failing(bi: Bi) {
+  const down = { on: false };
+  const counted = counting(bi, (request) =>
+    down.on && request.method === 'GET' && request.target.includes('/devices')
+      ? UNSERVED
+      : undefined,
+  );
+  return { down, ...counted };
 }
 
 /**
@@ -774,4 +802,95 @@ describe('the requests', () => {
     },
     POLLING,
   );
+});
+
+describe('a read that fails', () => {
+  test('before the page has read the device: why, and it reads again when asked', async () => {
+    const bi = await withBi();
+    const { down, transport } = failing(bi);
+    down.on = true;
+    jest.useFakeTimers();
+    await renderScreen(
+      <Account transport={transport} secrets={bi.linh.secrets}>
+        <DeviceScreen homeId={bi.home.id} deviceId={bi.device.id} />
+      </Account>,
+    );
+    await advance(RETRIED);
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    down.on = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await advance(100);
+    expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+  });
+
+  test('over a list read before the device was added: why, not that the device left', async () => {
+    const bi = await withBi();
+    const { down, transport } = failing(bi);
+    // Set-up writes no new device into the cache, so the home's devices may be a list read before
+    // Bi was added, a minute ago: stale, and without Bi.
+    const queries = newQueryClient(runtimeSettings().queries);
+    queries.setQueryData(devicesOf(bi.home.id), [], { updatedAt: Date.now() - 60_000 });
+    down.on = true;
+    jest.useFakeTimers();
+    await renderScreen(
+      <Account transport={transport} secrets={bi.linh.secrets} queries={queries}>
+        <DeviceScreen homeId={bi.home.id} deviceId={bi.device.id} />
+      </Account>,
+    );
+    await advance(RETRIED + 1000);
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.queryByText(MISSING)).toBeNull();
+    down.on = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await advance(100);
+    expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+  });
+
+  test('while the page follows an install: the page stays, and says it may be out of date', async () => {
+    const install = { version: '0.8.0', state: 'downloading', progress: 7 };
+    const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0', install } });
+    const { down, transport } = failing(bi);
+    jest.useFakeTimers();
+    await look(bi, 'linh', transport);
+    down.on = true;
+    await advance(POLL + RETRIED);
+    // News of a read the person did not ask for: a status, which waits for the reader, not an alert.
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+    expect(screen.getByText('Downloading 0.8.0', UNMARKED)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    down.on = false;
+    // The next read that succeeds, of the poll or after a retry's wait, brings the page up to date.
+    await advance(POLL + RETRIED);
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    expect(screen.queryByText(CANNOT_SERVE)).toBeNull();
+  });
+
+  test('after a request: the page stays, and Refresh reads the device again at once', async () => {
+    const bi = await withBi();
+    const { down, reads, transport } = failing(bi);
+    jest.useFakeTimers();
+    await look(bi, 'linh', transport);
+    down.on = true;
+    await fireEvent.press(screen.getByRole('switch', { name: 'Automatic updates' }));
+    await advance(RETRIED);
+    expect(screen.getByText(OUTDATED)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+    // A read still failing keeps the notice, and the button busy while it is tried again.
+    await fireEvent.press(screen.getByRole('button', REFRESH));
+    await advance(100);
+    expect(screen.getByRole('button', REFRESH)).toBeBusy();
+    await advance(RETRIED);
+    expect(screen.getByRole('button', REFRESH)).not.toBeBusy();
+    expect(screen.getByText(OUTDATED)).toBeOnTheScreen();
+    down.on = false;
+    const before = reads.count;
+    await fireEvent.press(screen.getByRole('button', REFRESH));
+    await advance(100);
+    expect(reads.count).toBe(before + 1);
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+  });
 });

@@ -142,6 +142,7 @@ Motion has a budget, set by how often it is seen (ADR-0003, from Expo's animatio
 - **A new value** goes into the tokens, named for what it does, and the studio shows it. A new colour role comes with its contrast rule, and a test of it.
 - **A new motion** names its purpose, keeps the budget, and ships with its reduce-motion form.
 - **A message that appears or changes**, such as a failure or what a change did, is a `Notice`. A role or a live region alone is silent on iOS, and React Native's `Text` drops `aria-live` on Android; the lint refuses both outside the design system.
+- **A read that fails** shows an error page, with Try again, only while the screen has nothing to show, as when the list it last read lacks the item it is about, which a failed read cannot tell from an item gone. Once it has, the screen keeps what it shows, and says above it, as a status, that it may be out of date and why, with a button to read again; the next read that succeeds takes it away (TkDodo, "Status Checks in React Query"; the device's page).
 
 ## The studio
 
