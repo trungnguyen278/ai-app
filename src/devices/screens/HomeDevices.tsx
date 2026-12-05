@@ -25,10 +25,19 @@ export function HomeDevices({ home }: { home: App.Home }) {
       <Text variant="heading">{text('devices.title')}</Text>
       {devices.isPending ? (
         <Skeleton width="50%" height={TYPE.body.lineHeight} radius={RADIUS.sm} />
-      ) : devices.isError ? (
-        <Notice role="alert" ink="danger">
-          {text(failureMessage(devices.error))}
-        </Notice>
+      ) : devices.isLoadingError ? (
+        // Nothing read yet. A read that fails later keeps the list, and the home's screen says
+        // above it that it may be out of date.
+        <View style={styles.section}>
+          <Notice role="alert" ink="danger">
+            {text(failureMessage(devices.error))}
+          </Notice>
+          <Button
+            variant="secondary"
+            label={text('devices.retry')}
+            onPress={() => void devices.refetch()}
+          />
+        </View>
       ) : devices.data.length === 0 ? (
         <Text ink="textMuted">{text('devices.empty')}</Text>
       ) : (

@@ -5,7 +5,9 @@ import { StyleSheet, View } from 'react-native';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, Press, Screen, SPACE, Text } from '@/src/shared/design';
+import { Outdated } from '@/src/shared/queries';
 
+import { HOMES_READ } from '../domain/keys';
 import { roleOf } from '../domain/people';
 import { useHomes } from '../services/homes';
 
@@ -15,10 +17,19 @@ export function HomesScreen() {
   const homes = useHomes();
   return (
     <Screen scroll style={styles.page}>
-      {homes.isError && (
-        <Notice role="alert" ink="danger">
-          {text(failureMessage(homes.error))}
-        </Notice>
+      <Outdated reads={[HOMES_READ]} />
+      {/* Nothing read yet. A read that fails later keeps the list, under `Outdated`. */}
+      {homes.isLoadingError && (
+        <View style={styles.actions}>
+          <Notice role="alert" ink="danger">
+            {text(failureMessage(homes.error))}
+          </Notice>
+          <Button
+            variant="secondary"
+            label={text('homes.retry')}
+            onPress={() => void homes.refetch()}
+          />
+        </View>
       )}
       <View>
         {(homes.data ?? []).map((home) => (

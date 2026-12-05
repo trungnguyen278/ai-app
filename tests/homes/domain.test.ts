@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 // What the homes' screens decide alone: an invitation's link, the code in what a person pastes,
-// what each role is offered, and the roles the owner gives.
+// what each role is offered, the roles the owner gives, and the reads a home's screen shows.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { QueryClient, type QueryFilters } from '@tanstack/react-query';
+
+import { HOMES, HOMES_READ, homeReads, invitationsOf, membersOf } from '@/src/homes/domain/keys';
 import { codeIn, invitationLink } from '@/src/homes/domain/links';
 import { demotes, GIVEN_ROLES } from '@/src/homes/domain/people';
 import { mayManage, maySetRole } from '@/src/homes/domain/permissions';
@@ -106,4 +109,34 @@ test("the roles the owner gives are those the app API's change of a person takes
   expect([...GIVEN_ROLES].sort()).toEqual(
     [...schema.$defs.member_update.properties.role.enum].sort(),
   );
+});
+
+describe("a screen's reads", () => {
+  /** The keys of the queries in a cache that holds a read of each of `keys`, that `filters` find. */
+  function found(filters: QueryFilters[]) {
+    const queries = new QueryClient();
+    const keys = [
+      HOMES,
+      membersOf('a'),
+      invitationsOf('a'),
+      ['homes', 'a', 'devices'],
+      membersOf('b'),
+    ];
+    for (const key of keys) queries.setQueryData(key, []);
+    const cache = queries.getQueryCache();
+    return filters.flatMap((each) => cache.findAll(each).map((query) => query.queryKey));
+  }
+
+  test('of the homes are those of the list alone', () => {
+    expect(found([HOMES_READ])).toEqual([HOMES]);
+  });
+
+  test("of a home's own screen are the homes, and every read under the home, none of another's", () => {
+    expect(found(homeReads('a'))).toEqual([
+      HOMES,
+      membersOf('a'),
+      invitationsOf('a'),
+      ['homes', 'a', 'devices'],
+    ]);
+  });
 });

@@ -11,3 +11,4 @@ export { OneHome } from './screens/OneHome';
 export { PersonScreen } from './screens/PersonScreen';
 export { usePersonName } from './services/homes';
 export { mayManage } from './domain/permissions';
+export { HOMES_READ } from './domain/keys';

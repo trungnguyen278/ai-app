@@ -10,13 +10,14 @@ import { Alert, type AlertButton } from 'react-native';
 import type { QueryClient } from '@tanstack/react-query';
 
 import { HomeScreen, PersonScreen } from '@/src/homes';
-import { HOMES } from '@/src/homes/domain/keys';
+import { HOMES, membersOf } from '@/src/homes/domain/keys';
 import type { CloudRequest, CloudResponse, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn } from '../account/render';
 import { renderScreen } from '../render';
+import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -460,4 +461,102 @@ test('a person no longer in the home is said so', async () => {
     </Account>,
   );
   expect(await screen.findByText('This person is no longer in the home.')).toBeOnTheScreen();
+});
+
+describe('a read that fails', () => {
+  /** Linh looks at Bà's page, through a way to the cloud whose reads fail when told. */
+  async function lookAtBa(at: Household, queries = untried()) {
+    const cloud = failing(at.cloud);
+    await look(at, 'linh', 'Bà', queries, cloud.transport);
+    return { ...cloud, queries };
+  }
+
+  test('of the people, once the person is shown: they stay, and Refresh reads again', async () => {
+    const at = await household();
+    const { down, reads, queries } = await lookAtBa(at);
+    down.add('members');
+    await readAgain(queries);
+    // News of a read the person did not ask for: a status, which waits for the reader.
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByTestId('person-name')).toHaveDisplayValue('Bà');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    down.clear();
+    const before = reads('members');
+    await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(reads('members')).toBe(before + 1);
+  });
+
+  test('of the homes, once the person is shown: the page says so too', async () => {
+    const at = await household();
+    const { down, reads, queries } = await lookAtBa(at);
+    down.add('homes');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.getByTestId('person-name')).toHaveDisplayValue('Bà');
+    down.clear();
+    const before = reads('homes');
+    await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(reads('homes')).toBe(before + 1);
+  });
+
+  test('of the people, before any: why, and Try again reads them', async () => {
+    const at = await household();
+    const { down, transport } = failing(at.cloud);
+    down.add('members');
+    await renderScreen(
+      <Account transport={transport} secrets={at.sessions.linh} queries={untried()}>
+        <PersonScreen homeId={at.home.id} memberId={await at.member('Bà')} />
+      </Account>,
+    );
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('alert')).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');
+  });
+
+  test('over a list read before the person was in it: why, not that they left', async () => {
+    const at = await household();
+    const ba = await at.member('Bà');
+    // The people as read a minute ago, before Bà's profile was added.
+    const queries = untried();
+    const people = (await at.api.members(at.home.id)).members.filter((each) => each.id !== ba);
+    queries.setQueryData(membersOf(at.home.id), people, { updatedAt: Date.now() - 60_000 });
+    const { down, transport } = failing(at.cloud);
+    down.add('members');
+    await renderScreen(
+      <Account transport={transport} secrets={at.sessions.linh} queries={queries}>
+        <PersonScreen homeId={at.home.id} memberId={ba} />
+      </Account>,
+    );
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.queryByText('This person is no longer in the home.')).toBeNull();
+    down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');
+  });
+
+  test('over homes read before the person joined the home: why, not that they are not in it', async () => {
+    const at = await household();
+    // The homes as Minh read them a minute ago, before he joined Linh's.
+    const queries = untried();
+    queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
+    const { down, transport } = failing(at.cloud);
+    down.add('homes');
+    await renderScreen(
+      <Account transport={transport} secrets={at.sessions.minh} queries={queries}>
+        <PersonScreen homeId={at.home.id} memberId={await at.member('Minh')} />
+      </Account>,
+    );
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.queryByText('You are not in this home.')).toBeNull();
+    down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Minh');
+  });
 });
