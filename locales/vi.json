@@ -107,6 +107,8 @@
   "devices.device.title": "Một thiết bị trong nhà",
   "devices.device.loading": "Đang tải thông tin thiết bị",
   "devices.device.missing": "Thiết bị này không còn ở trong nhà.",
+  "devices.device.outdated": "Thông tin trên trang này có thể đã cũ.",
+  "devices.device.refresh": "Làm mới",
   "devices.device.name": "Tên trong nhà này",
   "devices.device.name.hint": "Như mọi người trong nhà sẽ thấy.",
   "devices.device.name.error": "Hãy nhập một tên, tối đa 100 ký tự.",
