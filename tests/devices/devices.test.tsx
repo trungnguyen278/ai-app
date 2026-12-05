@@ -16,6 +16,7 @@ import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
 import { renderScreen } from '../render';
+import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 import { HELLO, Robot } from '../shared/cloud/robot';
 
 jest.mock('expo-router', () => ({
@@ -504,4 +505,87 @@ test('leaving the home forgets its devices too', async () => {
   press(alert, 'destructive');
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
   expect(ofHome()).toEqual([]);
+});
+
+describe('a read that fails', () => {
+  test("of the home's devices, once shown: they stay, and Refresh reads them again", async () => {
+    const at = await household();
+    await at.add('Bi', HELLO);
+    const { down, reads, transport } = failing(at.cloud);
+    const queries = untried();
+    await lookAtHome(at, 'linh', { queries, transport });
+    await screen.findByText('Bi');
+    down.add('devices');
+    await readAgain(queries);
+    // The home's screen says it once, above all it shows, though the devices are another module's.
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByText('Bi')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    down.clear();
+    const before = reads('devices');
+    await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(reads('devices')).toBe(before + 1);
+  });
+
+  test("of the home's devices, before any: why, in their place, and Try again reads them", async () => {
+    const at = await household();
+    await at.add('Bi', HELLO);
+    const { down, transport } = failing(at.cloud);
+    down.add('devices');
+    await lookAtHome(at, 'linh', { queries: untried(), transport });
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('alert')).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    // The rest of the home is there, and adding a device too.
+    expect(screen.getByRole('button', { name: 'Add a device' })).toBeOnTheScreen();
+    down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Bi')).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('every read of the home failing at once: all it shows stays, under one notice', async () => {
+    const at = await household();
+    await at.add('Bi', HELLO);
+    const { down, reads, transport } = failing(at.cloud);
+    const queries = untried();
+    await lookAtHome(at, 'linh', { queries, transport });
+    await screen.findByText('Bi');
+    await screen.findByText('Minh');
+    for (const read of ['homes', 'members', 'invitations', 'devices'] as const) down.add(read);
+    await readAgain(queries);
+    expect(screen.getAllByText(OUTDATED)).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+    expect(screen.getByText('Bi')).toBeOnTheScreen();
+    expect(screen.getByText('Minh')).toBeOnTheScreen();
+    down.clear();
+    const before = { homes: reads('homes'), members: reads('members'), devices: reads('devices') };
+    await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(reads('homes')).toBe(before.homes + 1);
+    expect(reads('members')).toBe(before.members + 1);
+    expect(reads('devices')).toBe(before.devices + 1);
+  });
+
+  test("of the homes, once a device's page is shown: the page says so too", async () => {
+    const at = await household();
+    const bi = await at.add('Bi', HELLO);
+    const { down, reads, transport } = failing(at.cloud);
+    const queries = untried();
+    await look(at, 'linh', bi.id, { queries, transport });
+    down.add('homes');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+    down.clear();
+    const before = reads('homes');
+    await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(reads('homes')).toBe(before + 1);
+  });
 });

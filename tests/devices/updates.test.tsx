@@ -154,17 +154,18 @@ const MISSING = 'This device is no longer in the home.';
 const RETRIED = 1000 * 2 ** runtimeSettings().queries.retries;
 
 /**
- * Linh's way to the cloud, which counts her page's reads, and cannot serve its reads of the
- * devices while `down.on` says so.
+ * Linh's way to the cloud, which counts her page's reads, those of the devices apart, and cannot
+ * serve its reads of the devices while `down.on` says so.
  */
 function failing(bi: Bi) {
   const down = { on: false };
-  const counted = counting(bi, (request) =>
-    down.on && request.method === 'GET' && request.target.includes('/devices')
-      ? UNSERVED
-      : undefined,
-  );
-  return { down, ...counted };
+  const devices = { count: 0 };
+  const counted = counting(bi, (request) => {
+    if (request.method !== 'GET' || !request.target.includes('/devices')) return undefined;
+    devices.count += 1;
+    return down.on ? UNSERVED : undefined;
+  });
+  return { down, devices, ...counted };
 }
 
 /**
@@ -871,7 +872,7 @@ describe('a read that fails', () => {
 
   test('after a request: the page stays, and Refresh reads the device again at once', async () => {
     const bi = await withBi();
-    const { down, reads, transport } = failing(bi);
+    const { down, devices, transport } = failing(bi);
     jest.useFakeTimers();
     await look(bi, 'linh', transport);
     down.on = true;
@@ -887,10 +888,10 @@ describe('a read that fails', () => {
     expect(screen.getByRole('button', REFRESH)).not.toBeBusy();
     expect(screen.getByText(OUTDATED)).toBeOnTheScreen();
     down.on = false;
-    const before = reads.count;
+    const before = devices.count;
     await fireEvent.press(screen.getByRole('button', REFRESH));
     await advance(100);
-    expect(reads.count).toBe(before + 1);
+    expect(devices.count).toBe(before + 1);
     expect(screen.queryByText(OUTDATED)).toBeNull();
   });
 });

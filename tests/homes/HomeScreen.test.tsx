@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // The homes' screens, on the simulated cloud: the welcome of a new owner, one home and its
 // people, and a new home made from the phone's time zone and languages.
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
 import { withRepeat } from 'react-native-reanimated';
 
-import { CreateHomeScreen, HomeScreen } from '@/src/homes';
+import { CreateHomeScreen, HomeScreen, HomesScreen } from '@/src/homes';
+import { HOMES } from '@/src/homes/domain/keys';
 import { runtimeSettings } from '@/src/shared/config';
 
 import { Account, signedIn } from '../account/render';
 import { renderScreen } from '../render';
+import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 
 jest.mock('react-native-reanimated', () => {
   const actual = jest.requireActual('react-native-reanimated');
@@ -23,6 +26,8 @@ jest.mock('expo-localization', () => ({
 }));
 
 const HOME = { name: 'Nhà Linh', time_zone: 'Asia/Ho_Chi_Minh', languages: ['vi'] };
+const INVITATIONS = 'Invitations not yet used';
+const REFRESH = { name: 'Refresh' };
 
 test.each([
   [['vi', 'en'], 'Chào mừng bạn', 'Tạo một nhà', 'Tham gia một nhà'],
@@ -127,5 +132,182 @@ describe('a new home', () => {
     expect(
       await screen.findByText('You are in as many homes as an account may be.'),
     ).toBeOnTheScreen();
+  });
+});
+
+describe('a read that fails', () => {
+  /**
+   * Linh's home, with Bà's profile and an invitation not yet used, on a way to the cloud whose
+   * reads fail when told.
+   */
+  async function linhsHome() {
+    const linh = await signedIn('Linh');
+    const home = await linh.api.createHome(HOME);
+    await linh.api.addProfile(home.id, 'Bà');
+    await linh.api.createInvitation(home.id);
+    return { ...linh, home, ...failing(linh.cloud) };
+  }
+
+  /** Linh looks at `screen`, through the way to the cloud of `at`, with `queries`. */
+  async function look(
+    at: Awaited<ReturnType<typeof linhsHome>>,
+    page: ReactElement,
+    queries = untried(),
+  ) {
+    await renderScreen(
+      <Account transport={at.transport} secrets={at.secrets} queries={queries}>
+        {page}
+      </Account>,
+    );
+    return queries;
+  }
+
+  test('of the homes, once the home is shown: it stays, and Refresh reads them again', async () => {
+    const at = await linhsHome();
+    const queries = await look(at, <HomeScreen homeId={at.home.id} />);
+    await screen.findByText('Bà');
+    at.down.add('homes');
+    await readAgain(queries);
+    // News of a read the person did not ask for: a status, which waits for the reader.
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    at.down.clear();
+    const before = at.reads('homes');
+    await fireEvent.press(screen.getByRole('button', REFRESH));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(at.reads('homes')).toBe(before + 1);
+    expect(screen.getByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+  });
+
+  test('of the homes, before any: why, and Try again reads them', async () => {
+    const at = await linhsHome();
+    at.down.add('homes');
+    await look(at, <HomeScreen homeId={at.home.id} />);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('alert')).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+  });
+
+  test('over a list read before the home was in it: why, not another home', async () => {
+    const at = await linhsHome();
+    await at.api.createHome({ ...HOME, name: 'Nhà quê' });
+    // The homes as read a minute ago, before Linh made the one the screen is about.
+    const queries = untried();
+    const homes = (await at.api.homes()).homes.filter((home) => home.id !== at.home.id);
+    queries.setQueryData(HOMES, homes, { updatedAt: Date.now() - 60_000 });
+    at.down.add('homes');
+    await look(at, <HomeScreen homeId={at.home.id} />, queries);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Nhà quê' })).toBeNull();
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+  });
+
+  test('over no homes read before: why, not the welcome of a person with none', async () => {
+    const at = await linhsHome();
+    // No homes as read a minute ago, before Linh made hers.
+    const queries = untried();
+    queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
+    at.down.add('homes');
+    await look(at, <HomeScreen />, queries);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Welcome' })).toBeNull();
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+  });
+
+  test('of the people and the invitations, once shown: they stay, under one notice', async () => {
+    const at = await linhsHome();
+    const queries = await look(at, <HomeScreen homeId={at.home.id} />);
+    await screen.findByRole('header', { name: INVITATIONS });
+    await screen.findByText('Bà');
+    at.down.add('members');
+    at.down.add('invitations');
+    await readAgain(queries);
+    expect(screen.getAllByRole('status', { name: OUTDATED })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Bà')).toBeOnTheScreen();
+    expect(screen.getByText('Invitation from ⁨Linh⁩')).toBeOnTheScreen();
+    at.down.clear();
+    const before = { members: at.reads('members'), invitations: at.reads('invitations') };
+    await fireEvent.press(screen.getByRole('button', REFRESH));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(at.reads('members')).toBe(before.members + 1);
+    expect(at.reads('invitations')).toBe(before.invitations + 1);
+  });
+
+  test('of the people, before any: why, in their place, and Try again reads them', async () => {
+    const at = await linhsHome();
+    at.down.add('members');
+    await look(at, <HomeScreen homeId={at.home.id} />);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Bà')).toBeOnTheScreen();
+    expect(screen.queryByText(CANNOT_SERVE)).toBeNull();
+  });
+
+  test('of the invitations, before any: why, in their place, and Try again reads them', async () => {
+    const at = await linhsHome();
+    at.down.add('invitations');
+    await look(at, <HomeScreen homeId={at.home.id} />);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: INVITATIONS })).toBeOnTheScreen();
+    expect(screen.getByText('Bà')).toBeOnTheScreen();
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Invitation from ⁨Linh⁩')).toBeOnTheScreen();
+    expect(screen.queryByText(CANNOT_SERVE)).toBeNull();
+  });
+
+  test('of no invitations: still none shown', async () => {
+    const at = await linhsHome();
+    const { invitations } = await at.api.invitations(at.home.id);
+    for (const invitation of invitations) await at.api.revokeInvitation(at.home.id, invitation.id);
+    const queries = await look(at, <HomeScreen homeId={at.home.id} />);
+    await screen.findByText('Bà');
+    at.down.add('invitations');
+    await readAgain(queries);
+    expect(screen.getByText(OUTDATED)).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: INVITATIONS })).toBeNull();
+  });
+
+  test('of every home, once shown: they stay, and Refresh reads them again', async () => {
+    const at = await linhsHome();
+    const queries = await look(at, <HomesScreen />);
+    await screen.findByText('Nhà Linh');
+    at.down.add('homes');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Nhà Linh')).toBeOnTheScreen();
+    at.down.clear();
+    const before = at.reads('homes');
+    await fireEvent.press(screen.getByRole('button', REFRESH));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(at.reads('homes')).toBe(before + 1);
+  });
+
+  test('of every home, before any: why, and Try again reads them', async () => {
+    const at = await linhsHome();
+    at.down.add('homes');
+    await look(at, <HomesScreen />);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('alert')).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Nhà Linh')).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

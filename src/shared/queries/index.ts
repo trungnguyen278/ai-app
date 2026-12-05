@@ -55,3 +55,5 @@ export function followTheApp(): () => void {
   });
   return () => subscription.remove();
 }
+
+export { Outdated } from './Outdated';

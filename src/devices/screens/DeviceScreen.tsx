@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { useEffect, useReducer, useState, type Dispatch, type ReactNode } from 'react';
+import { useEffect, useReducer, useState, type Dispatch } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
-import { mayManage, OneHome } from '@/src/homes';
+import { HOMES_READ, mayManage, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
@@ -20,7 +20,9 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
+import { Outdated } from '@/src/shared/queries';
 
+import { devicesOf } from '../domain/keys';
 import { kindOf } from '../domain/kinds';
 import {
   movedLate,
@@ -113,52 +115,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       device={device}
       checking={runs(later.checks)}
       onLater={(outcome) => tell({ type: 'answered', outcome })}
-      outdated={
-        devices.isRefetchError && (
-          <Outdated
-            error={devices.error}
-            busy={devices.isFetching}
-            onRefresh={() => void devices.refetch()}
-          />
-        )
-      }
     />
-  );
-}
-
-/**
- * What the page says above what it last read when a read in the background fails: that it may be
- * out of date, why, and a way to read it again at once. The page keeps its content, with "a little
- * background error indicator", as TanStack Query's maintainer advises (TkDodo, "Status Checks in
- * React Query"). It goes with the next read that succeeds.
- */
-function Outdated({
-  error,
-  busy,
-  onRefresh,
-}: {
-  error: unknown;
-  busy: boolean;
-  onRefresh: () => void;
-}) {
-  const text = useText();
-  return (
-    <View style={styles.section}>
-      <View style={styles.fact}>
-        <Notice role="status" ink="danger">
-          {text('devices.device.outdated')}
-        </Notice>
-        <Text variant="caption" ink="textMuted">
-          {text(failureMessage(error))}
-        </Text>
-      </View>
-      <Button
-        variant="secondary"
-        label={text('devices.device.refresh')}
-        busy={busy}
-        onPress={onRefresh}
-      />
-    </View>
   );
 }
 
@@ -194,14 +151,11 @@ function DeviceView({
   device,
   checking,
   onLater,
-  outdated,
 }: {
   home: App.Home;
   device: App.Device;
   checking: boolean;
   onLater: (outcome: Outcome) => void;
-  /** What the page says when its latest read failed, if it did. */
-  outdated: ReactNode;
 }) {
   const text = useText();
   const nameOf = useDeviceNames();
@@ -209,7 +163,7 @@ function DeviceView({
   const name = nameOf(device);
   return (
     <Screen scroll style={styles.page}>
-      {outdated}
+      <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
       <View style={styles.heading}>
         {manages && isRenamable(device) ? (
           <NameField homeId={home.id} device={device} name={name} />
