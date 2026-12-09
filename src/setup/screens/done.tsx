@@ -5,12 +5,14 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { isRenamable, useDeviceNames, useDevices, useRenameDevice } from '@/src/devices';
+import { devicesOf, isRenamable, useDeviceNames, useDevices, useRenameDevice } from '@/src/devices';
+import { HOMES_READ } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { accepts, type App } from '@/src/shared/protocols';
+import { Outdated } from '@/src/shared/queries';
 
 import { shownSsid } from '../domain/wifi';
 import type { NetworkStatus } from '../services/session';
@@ -83,6 +85,7 @@ function Name({
 
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
       <Text variant="title">{text('setup.name.title')}</Text>
       <Text>{text(added ? 'setup.name.added' : 'setup.name.known', { home: home.name })}</Text>
       <TextField
@@ -138,6 +141,7 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
 
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
       {online ? (
         <Text variant="title">{text('setup.ready.title', { name })}</Text>
       ) : (

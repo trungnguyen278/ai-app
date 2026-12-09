@@ -56,4 +56,5 @@ export function followTheApp(): () => void {
   return () => subscription.remove();
 }
 
+export { useLoadingError } from './loadingError';
 export { Outdated } from './Outdated';

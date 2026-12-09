@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { Link, router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -24,7 +24,7 @@ import {
   VIEW_BLEND,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useLoadingError } from '@/src/shared/queries';
 
 import { homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
@@ -42,6 +42,11 @@ export type HomeSection = (home: App.Home) => ReactNode;
 export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: HomeSection }) {
   const text = useText();
   const homes = useHomes();
+  // When the screen began to show the home the route names: a list read since that lacks it
+  // says that the person left it, and the screen shows their first home, which a read that
+  // fails later keeps.
+  const [opened, setOpened] = useState({ homeId, at: homes.dataUpdatedAt });
+  if (opened.homeId !== homeId) setOpened({ homeId, at: homes.dataUpdatedAt });
   if (homes.isPending) {
     return (
       <Screen style={styles.view}>
@@ -58,8 +63,11 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
   // The error page is for a screen with nothing to show: no read yet, or a list read before the
   // home was in it, such as one just joined, which a failed read cannot tell from no home. A read
   // that fails once the home is known keeps the screen, which says above it that it may be out
-  // of date (TanStack Query's `isLoadingError` and `isRefetchError`).
-  if (homes.isLoadingError || (named === undefined && homes.isRefetchError)) {
+  // of date (TanStack Query's `isLoadingError` and `isRefetchError`), and so does one that
+  // fails once a list read since the screen opened showed the person's first home in its place.
+  // The welcome, which says that the person has no home, gives way to why.
+  const left = homes.dataUpdatedAt > opened.at && (homes.data?.length ?? 0) > 0;
+  if (homes.isLoadingError || (named === undefined && homes.isRefetchError && !left)) {
     return (
       <Screen style={styles.view}>
         <Notice role="alert" ink="danger">
@@ -68,6 +76,7 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
         <Button
           variant="secondary"
           label={text('homes.retry')}
+          busy={homes.isFetching}
           onPress={() => void homes.refetch()}
         />
       </Screen>
@@ -76,9 +85,9 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
   if (homes.data.length === 0) {
     return <Welcome />;
   }
-  return (
-    <HomeView home={named ?? homes.data[0]} others={homes.data.length > 1} devices={devices} />
-  );
+  const home = named ?? homes.data[0];
+  // Keyed by the home: what its parts keep, such as why a read failed, is of that home alone.
+  return <HomeView key={home.id} home={home} others={homes.data.length > 1} devices={devices} />;
 }
 
 /**
@@ -195,16 +204,22 @@ function Invitations({ homeId }: { homeId: string }) {
   const text = useText();
   const invitations = useInvitations(homeId);
   const revoke = useRevokeInvitation(homeId);
-  if (invitations.isPending || invitations.data?.length === 0) {
+  // Why their first read failed, which stays while Try again reads them again.
+  const unread = useLoadingError(invitations);
+  if (unread === undefined && (invitations.isPending || invitations.data?.length === 0)) {
     return null;
   }
   return (
     <View style={styles.section}>
       <Text variant="heading">{text('homes.invitations')}</Text>
-      {invitations.isLoadingError ? (
-        <Unread error={invitations.error} onRetry={() => void invitations.refetch()} />
+      {unread !== undefined ? (
+        <Unread
+          error={unread}
+          busy={invitations.isFetching}
+          onRetry={() => void invitations.refetch()}
+        />
       ) : (
-        invitations.data.map((invitation) => {
+        invitations.data?.map((invitation) => {
           const which = { name: invitation.invited_by, time: new Date(invitation.expire_time) };
           return (
             <View key={invitation.id} style={styles.row}>
@@ -241,16 +256,17 @@ function Invitations({ homeId }: { homeId: string }) {
 
 /**
  * A part of the home's screen whose first read failed, so that it has nothing to show: why, and
- * a way to read it again. A read that fails later keeps what the part shows (`Outdated`).
+ * a way to read it again, `busy` while it reads, for a part that stays meanwhile (the people's
+ * gives way to their skeleton). A read that fails later keeps what the part shows (`Outdated`).
  */
-function Unread({ error, onRetry }: { error: Error; onRetry: () => void }) {
+function Unread({ error, busy, onRetry }: { error: Error; busy?: boolean; onRetry: () => void }) {
   const text = useText();
   return (
     <View style={styles.section}>
       <Notice role="alert" ink="danger">
         {text(failureMessage(error))}
       </Notice>
-      <Button variant="secondary" label={text('homes.retry')} onPress={onRetry} />
+      <Button variant="secondary" label={text('homes.retry')} busy={busy} onPress={onRetry} />
     </View>
   );
 }

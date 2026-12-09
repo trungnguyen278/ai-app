@@ -114,7 +114,8 @@ test("the roles the owner gives are those the app API's change of a person takes
 describe("a screen's reads", () => {
   /** The keys of the queries in a cache that holds a read of each of `keys`, that `filters` find. */
   function found(filters: QueryFilters[]) {
-    const queries = new QueryClient();
+    // Kept for good: a query without an observer would leave a timer that holds Jest open.
+    const queries = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
     const keys = [
       HOMES,
       membersOf('a'),

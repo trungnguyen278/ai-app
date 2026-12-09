@@ -16,6 +16,7 @@ import { groupCode, RadioProvider, SetupScreen } from '@/src/setup';
 import { Account, signedIn } from '../account/render';
 import { camera, resetCamera } from '../mocks/camera';
 import { renderScreen } from '../render';
+import { failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 import { HOME, qrOf, scan, world } from './world';
 
 jest.mock('expo-camera', () => jest.requireActual('../mocks/camera'));
@@ -377,6 +378,22 @@ describe('who may add devices', () => {
     ).toBeOnTheScreen();
     expect(screen.queryByRole('button', CONTINUE)).toBeNull();
   });
+
+  test('a member, on a read of the homes that fails: told so, under the notice', async () => {
+    const made = await world();
+    const minh = await signedIn('Minh', made.cloud);
+    const { code } = await made.api.createInvitation(made.home.id);
+    await minh.api.acceptInvitation(code);
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    await open(made, minh.secrets, cloud.transport, queries);
+    cloud.down.add('homes');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(
+      screen.getByText("Only the home's owner and its admins can add devices."),
+    ).toBeOnTheScreen();
+  });
 });
 
 describe('Bluetooth', () => {
@@ -565,5 +582,33 @@ describe('when something goes wrong', () => {
     failing.homes = false;
     await fireEvent.press(screen.getByRole('button', row('Quán cà phê', 'Open')));
     expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+  });
+
+  test('a read of the homes that fails, on the explanation: it stays, under the notice', async () => {
+    const made = await world();
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    await open(made, made.secrets, cloud.transport, queries);
+    cloud.down.add('homes');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.getByText(/^Add a device to/)).toBeOnTheScreen();
+  });
+
+  test('a read of the devices that fails, on the name and "Ready": they stay, under the notice', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    cloud.down.add('devices');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Name the device' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
   });
 });

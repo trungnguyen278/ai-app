@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, Press, Screen, SPACE, Text } from '@/src/shared/design';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useLoadingError } from '@/src/shared/queries';
 
 import { HOMES_READ } from '../domain/keys';
 import { roleOf } from '../domain/people';
@@ -15,18 +15,21 @@ import { useHomes } from '../services/homes';
 export function HomesScreen() {
   const text = useText();
   const homes = useHomes();
+  // Why the first read failed, which stays while Try again reads them again.
+  const unread = useLoadingError(homes);
   return (
     <Screen scroll style={styles.page}>
       <Outdated reads={[HOMES_READ]} />
       {/* Nothing read yet. A read that fails later keeps the list, under `Outdated`. */}
-      {homes.isLoadingError && (
+      {unread !== undefined && (
         <View style={styles.actions}>
           <Notice role="alert" ink="danger">
-            {text(failureMessage(homes.error))}
+            {text(failureMessage(unread))}
           </Notice>
           <Button
             variant="secondary"
             label={text('homes.retry')}
+            busy={homes.isFetching}
             onPress={() => void homes.refetch()}
           />
         </View>

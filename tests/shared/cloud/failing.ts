@@ -29,26 +29,45 @@ export type Read = keyof typeof READS;
 
 /**
  * `cloud`, which cannot serve the reads named in `down` while they are there, and counts every
- * read by what it reads.
+ * read by what it reads. The reads named in `held` wait for `release`, so that a test sees the
+ * screen while they are under way.
  */
 export function failing(cloud: Transport) {
   const down = new Set<Read>();
+  const held = new Set<Read>();
+  const waiting: (() => void)[] = [];
   const sent: CloudRequest[] = [];
+  const answer = (request: CloudRequest, path: string): Promise<CloudResponse> => {
+    for (const read of down) {
+      if (READS[read].test(path)) return Promise.resolve(UNSERVED);
+    }
+    return cloud.send(request);
+  };
   const transport: Transport = {
     send: (request) => {
       if (request.method !== 'GET') return cloud.send(request);
       sent.push(request);
       const path = request.target.split('?')[0];
-      for (const read of down) {
-        if (READS[read].test(path)) return Promise.resolve(UNSERVED);
+      if ([...held].some((read) => READS[read].test(path))) {
+        return new Promise((resolve) => waiting.push(() => resolve(answer(request, path))));
       }
-      return cloud.send(request);
+      return answer(request, path);
     },
   };
   /** How many times `read` was sent. */
   const reads = (read: Read) =>
     sent.filter((request) => READS[read].test(request.target.split('?')[0])).length;
-  return { down, reads, transport };
+  /** Holds no read any more, and answers those held as `down` says now; the screen hears how. */
+  const release = async () => {
+    held.clear();
+    await act(async () => {
+      for (const go of waiting.splice(0)) go();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  /** How many reads are held. */
+  const holding = () => waiting.length;
+  return { down, held, holding, reads, release, transport };
 }
 
 /** A cache that tries no read again and holds nothing fresh: each read that fails shows at once. */

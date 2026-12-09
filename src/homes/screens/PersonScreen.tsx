@@ -65,6 +65,7 @@ function Person({ home, memberId }: { home: App.Home; memberId: string }) {
         <Button
           variant="secondary"
           label={text('homes.retry')}
+          busy={members.isFetching}
           onPress={() => void members.refetch()}
         />
       </Screen>
