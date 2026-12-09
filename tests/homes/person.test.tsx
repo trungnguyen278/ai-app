@@ -527,7 +527,7 @@ describe('a read that fails', () => {
     const queries = untried();
     const people = (await at.api.members(at.home.id)).members.filter((each) => each.id !== ba);
     queries.setQueryData(membersOf(at.home.id), people, { updatedAt: Date.now() - 60_000 });
-    const { down, transport } = failing(at.cloud);
+    const { down, held, release, transport } = failing(at.cloud);
     down.add('members');
     await renderScreen(
       <Account transport={transport} secrets={at.sessions.linh} queries={queries}>
@@ -537,7 +537,11 @@ describe('a read that fails', () => {
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.queryByText('This person is no longer in the home.')).toBeNull();
     down.clear();
+    held.add('members');
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    // The page says that it reads them again.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeBusy());
+    await release();
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');
   });
 
@@ -546,7 +550,7 @@ describe('a read that fails', () => {
     // The homes as Minh read them a minute ago, before he joined Linh's.
     const queries = untried();
     queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
-    const { down, transport } = failing(at.cloud);
+    const { down, held, release, transport } = failing(at.cloud);
     down.add('homes');
     await renderScreen(
       <Account transport={transport} secrets={at.sessions.minh} queries={queries}>
@@ -556,7 +560,11 @@ describe('a read that fails', () => {
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.queryByText('You are not in this home.')).toBeNull();
     down.clear();
+    held.add('homes');
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    // The page says that it reads them again.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeBusy());
+    await release();
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Minh');
   });
 });

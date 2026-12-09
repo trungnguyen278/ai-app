@@ -46,6 +46,7 @@ export function OneHome({
         <Button
           variant="secondary"
           label={text('homes.retry')}
+          busy={homes.isFetching}
           onPress={() => void homes.refetch()}
         />
       </Screen>

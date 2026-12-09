@@ -4,7 +4,7 @@ import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { useCloud } from '@/src/account';
 import { useKindNames } from '@/src/devices';
-import { mayManage, OneHome } from '@/src/homes';
+import { HOMES_READ, mayManage, OneHome } from '@/src/homes';
 import { cryptoRandom } from '@/src/shared/bytes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
@@ -12,6 +12,7 @@ import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import type { App } from '@/src/shared/protocols';
+import { Outdated } from '@/src/shared/queries';
 import { QrScanner } from '@/src/shared/scanner';
 
 import { readDiscriminator, readTypedCode } from '../domain/code';
@@ -34,6 +35,7 @@ export function SetupScreen({ homeId }: { homeId: string }) {
           <Setup home={home} />
         ) : (
           <Screen style={styles.page}>
+            <Outdated reads={[HOMES_READ]} />
             <Text ink="textMuted">{text('setup.not_allowed')}</Text>
           </Screen>
         )
@@ -98,6 +100,7 @@ function Intro({ flow, home }: { flow: SetupFlow; home: App.Home }) {
   const text = useText();
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ]} />
       <Text variant="title">{text('setup.intro.title', { home: home.name })}</Text>
       <Text>{text('setup.intro.lead')}</Text>
       <Text ink="textMuted">{text('setup.intro.bluetooth')}</Text>

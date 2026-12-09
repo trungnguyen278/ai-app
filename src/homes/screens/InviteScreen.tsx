@@ -17,8 +17,10 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import type { App } from '@/src/shared/protocols';
+import { Outdated } from '@/src/shared/queries';
 
 import { invitationLink } from '../domain/links';
+import { HOMES_READ } from '../domain/keys';
 import { useInvite } from '../services/homes';
 import { OneHome } from './OneHome';
 
@@ -45,6 +47,7 @@ function Invite({ home }: { home: App.Home }) {
         : text(failureMessage(invite.error));
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ]} />
       <Text>{text('homes.invite.lead', { home: home.name })}</Text>
       <Text ink="textMuted">{text('homes.invite.caution')}</Text>
       <Button
@@ -86,6 +89,7 @@ function Made({ home, invitation }: { home: App.Home; invitation: NewInvitation 
 
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ]} />
       <Appear index={0}>
         <Text variant="heading">{text('homes.invite.ready')}</Text>
       </Appear>

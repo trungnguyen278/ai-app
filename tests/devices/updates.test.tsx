@@ -897,9 +897,12 @@ describe('a read that fails', () => {
     await advance(RETRIED + 1000);
     expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.queryByText(MISSING)).toBeNull();
-    down.on = false;
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await advance(100);
+    // The read and its retries take a while, which the page says.
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeBusy();
+    down.on = false;
+    await advance(RETRIED);
     expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
   });
 

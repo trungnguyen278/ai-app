@@ -7,7 +7,9 @@ import { failureMessage, Refused } from '@/src/shared/cloud';
 import { Button, haptic, Notice, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
+import { Outdated } from '@/src/shared/queries';
 
+import { HOMES_READ } from '../domain/keys';
 import { useAddProfile } from '../services/homes';
 import { OneHome } from './OneHome';
 
@@ -51,6 +53,7 @@ function AddProfile({ home }: { home: App.Home }) {
 
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ]} />
       <Text ink="textMuted">{text('homes.profile.lead', { home: home.name })}</Text>
       <TextField
         testID="profile-name"

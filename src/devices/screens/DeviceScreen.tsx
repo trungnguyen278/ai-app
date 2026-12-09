@@ -97,6 +97,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
         <Button
           variant="secondary"
           label={text('devices.retry')}
+          busy={devices.isFetching}
           onPress={() => void devices.refetch()}
         />
       </Screen>
