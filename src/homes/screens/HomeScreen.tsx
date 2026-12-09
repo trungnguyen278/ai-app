@@ -24,7 +24,9 @@ import {
   VIEW_BLEND,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
+import { Outdated } from '@/src/shared/queries';
 
+import { homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
 import { mayManage } from '../domain/permissions';
 import { useHomes, useInvitations, useMembers, useRevokeInvitation } from '../services/homes';
@@ -50,7 +52,14 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
       </Screen>
     );
   }
-  if (homes.isError) {
+  // The home the screen is about: the one named, or the person's first.
+  const named =
+    homeId === undefined ? homes.data?.[0] : homes.data?.find((each) => each.id === homeId);
+  // The error page is for a screen with nothing to show: no read yet, or a list read before the
+  // home was in it, such as one just joined, which a failed read cannot tell from no home. A read
+  // that fails once the home is known keeps the screen, which says above it that it may be out
+  // of date (TanStack Query's `isLoadingError` and `isRefetchError`).
+  if (homes.isLoadingError || (named === undefined && homes.isRefetchError)) {
     return (
       <Screen style={styles.view}>
         <Notice role="alert" ink="danger">
@@ -67,8 +76,9 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
   if (homes.data.length === 0) {
     return <Welcome />;
   }
-  const home = homes.data.find((each) => each.id === homeId) ?? homes.data[0];
-  return <HomeView home={home} others={homes.data.length > 1} devices={devices} />;
+  return (
+    <HomeView home={named ?? homes.data[0]} others={homes.data.length > 1} devices={devices} />
+  );
 }
 
 /**
@@ -132,6 +142,8 @@ function HomeView({
   const manages = mayManage(home.role);
   return (
     <Screen scroll style={styles.view}>
+      {/* One notice for every read of the home: its devices' too, which another module reads. */}
+      <Outdated reads={homeReads(home.id)} />
       <View style={styles.heading}>
         <Text variant="title">{home.name}</Text>
         <Text ink="textMuted">{text(`homes.role.${roleOf(home.role)}`)}</Text>
@@ -141,10 +153,8 @@ function HomeView({
         <Text variant="heading">{text('homes.people')}</Text>
         {members.isPending ? (
           <Skeleton width="50%" height={TYPE.body.lineHeight} radius={RADIUS.sm} />
-        ) : members.isError ? (
-          <Notice role="alert" ink="danger">
-            {text(failureMessage(members.error))}
-          </Notice>
+        ) : members.isLoadingError ? (
+          <Unread error={members.error} onRetry={() => void members.refetch()} />
         ) : (
           <View>
             {members.data.map((member) => (
@@ -185,16 +195,14 @@ function Invitations({ homeId }: { homeId: string }) {
   const text = useText();
   const invitations = useInvitations(homeId);
   const revoke = useRevokeInvitation(homeId);
-  if (invitations.isPending || (invitations.isSuccess && invitations.data.length === 0)) {
+  if (invitations.isPending || invitations.data?.length === 0) {
     return null;
   }
   return (
     <View style={styles.section}>
       <Text variant="heading">{text('homes.invitations')}</Text>
-      {invitations.isError ? (
-        <Notice role="alert" ink="danger">
-          {text(failureMessage(invitations.error))}
-        </Notice>
+      {invitations.isLoadingError ? (
+        <Unread error={invitations.error} onRetry={() => void invitations.refetch()} />
       ) : (
         invitations.data.map((invitation) => {
           const which = { name: invitation.invited_by, time: new Date(invitation.expire_time) };
@@ -227,6 +235,22 @@ function Invitations({ homeId }: { homeId: string }) {
           {text(failureMessage(revoke.error))}
         </Notice>
       )}
+    </View>
+  );
+}
+
+/**
+ * A part of the home's screen whose first read failed, so that it has nothing to show: why, and
+ * a way to read it again. A read that fails later keeps what the part shows (`Outdated`).
+ */
+function Unread({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const text = useText();
+  return (
+    <View style={styles.section}>
+      <Notice role="alert" ink="danger">
+        {text(failureMessage(error))}
+      </Notice>
+      <Button variant="secondary" label={text('homes.retry')} onPress={onRetry} />
     </View>
   );
 }

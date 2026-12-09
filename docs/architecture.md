@@ -45,7 +45,7 @@ The app is how an owner reaches their devices and their home. It sets a device u
 | `control` | Driving a device's capabilities, within their safety classes |
 | `notifications` | Registering the phone for push, and showing what the cloud sends |
 | `studio` | The design system, a page for each of its parts, in both themes: in the development app only ([ADR-0003](decisions/0003-interface-and-motion.md)) |
-| `shared` | Configuration, catalogs, the protocols' schemas read from `platform/`, errors, logs, the [design system](design.md), reading QR codes with the camera (`scanner`), for `homes` and `setup`, and going back from a page that a link may have opened, with nothing behind it (`navigation`) |
+| `shared` | Configuration, catalogs, the protocols' schemas read from `platform/`, errors, logs, the [design system](design.md), the cloud's cache and what a screen says when a read of it fails (`queries`), reading QR codes with the camera (`scanner`), for `homes` and `setup`, and going back from a page that a link may have opened, with nothing behind it (`navigation`) |
 
 Each module has the same shape:
 
@@ -64,7 +64,7 @@ src/<module>/
 ## How modules talk
 
 - **Through each other's `index.ts`**, and nothing else.
-- **What ai-cloud holds** goes through one query cache (TanStack Query). Screens share it, and it knows when to fetch again; no module keeps a copy of its own.
+- **What ai-cloud holds** goes through one query cache (TanStack Query). Screens share it, and it knows when to fetch again; no module keeps a copy of its own. A screen names the reads it shows to `Outdated`, in `shared/queries`, which says once when one failed after it had shown something; `homes` gives the reads of a home's screens (`homeReads`, `HOMES_READ`).
 - **A screen of one module that shows another's part** takes it as a slot that its route fills: the home's screen, in `homes`, shows its devices, from `devices`, which reads `homes` for the home and the person's role. Importing back would be a cycle, which the boundaries refuse.
 - **State that is the app's own** stays in the module that owns it, or in a small store when several modules need it.
 - **A device's session**, over Bluetooth LE, belongs to the module that opened it, and ends with the screen that needs it.

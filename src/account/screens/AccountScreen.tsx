@@ -5,8 +5,10 @@ import { StyleSheet, View } from 'react-native';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
+import { Outdated } from '@/src/shared/queries';
 
 import { usePerson, useSession } from '../AccountProvider';
+import { ACCOUNT } from '../domain/keys';
 
 /** The person signed in: their name and email, and signing out. */
 export function AccountScreen() {
@@ -16,12 +18,14 @@ export function AccountScreen() {
   const [leaving, setLeaving] = useState(false);
   return (
     <Screen scroll style={styles.page}>
+      <Outdated reads={[{ queryKey: ACCOUNT }]} />
       {account.isPending ? (
         <View style={styles.person} accessibilityLabel={text('account.loading')}>
           <Skeleton width="60%" height={TYPE.title.lineHeight} radius={RADIUS.sm} />
           <Skeleton width="40%" height={TYPE.body.lineHeight} radius={RADIUS.sm} />
         </View>
-      ) : account.isError ? (
+      ) : account.isLoadingError ? (
+        // Nothing read yet. A read that fails later keeps the person, under `Outdated`.
         <View style={styles.person}>
           <Notice role="alert" ink="danger">
             {text(failureMessage(account.error))}

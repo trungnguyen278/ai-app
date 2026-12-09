@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Signing in, the account, and the header's way to it, on the simulated cloud.
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Slot } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 
@@ -18,6 +18,7 @@ import { DesignProvider, Text } from '@/src/shared/design';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { renderScreen } from '../render';
+import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 import { Account, signedIn, Status } from './render';
 
 /** Signing in until signed in, then the account: as the routes have it. */
@@ -144,6 +145,34 @@ describe('the account', () => {
     silent = false;
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+  });
+
+  test('a read that fails once the person is shown keeps them, and Refresh reads again', async () => {
+    const { cloud, secrets } = await signedIn('Linh');
+    const { down, reads, transport } = failing(cloud);
+    const queries = untried();
+    await renderScreen(
+      <Account transport={transport} secrets={secrets} queries={queries}>
+        <AccountScreen />
+      </Account>,
+    );
+    await screen.findByRole('header', { name: 'Linh' });
+    down.add('account');
+    await readAgain(queries);
+    // News of a read the person did not ask for: a status, which waits for the reader.
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    expect(screen.getByText('linh@example.com')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    down.clear();
+    const before = reads('account');
+    await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+    expect(reads('account')).toBe(before + 1);
+    expect(screen.getByRole('header', { name: 'Linh' })).toBeOnTheScreen();
   });
 });
 

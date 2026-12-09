@@ -32,9 +32,12 @@ export function OneHome({
       </Screen>
     );
   }
-  // A read that fails once the homes are known keeps the page, which a later read brings up to
-  // date: a screen in use, such as a device's set-up, is not lost to one failure.
-  if (homes.isLoadingError) {
+  const home = homes.data?.find((each) => each.id === homeId);
+  // A read that fails once the home is known keeps the page, which a later read brings up to
+  // date: a screen in use, such as a device's set-up, is not lost to one failure. One that fails
+  // over a list read before the home was in it, such as one just joined, shows why: a failed
+  // read cannot tell it from a home the person left.
+  if (homes.isLoadingError || (home === undefined && homes.isRefetchError)) {
     return (
       <Screen style={styles.page}>
         <Notice role="alert" ink="danger">
@@ -48,7 +51,6 @@ export function OneHome({
       </Screen>
     );
   }
-  const home = homes.data.find((each) => each.id === homeId);
   if (home === undefined) {
     return (
       <Screen style={styles.page}>
