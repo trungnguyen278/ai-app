@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { Link, router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -24,7 +24,7 @@ import {
   VIEW_BLEND,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useLoadingError } from '@/src/shared/queries';
+import { Outdated, useLoadingError, useReadSinceShown } from '@/src/shared/queries';
 
 import { homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
@@ -42,11 +42,10 @@ export type HomeSection = (home: App.Home) => ReactNode;
 export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: HomeSection }) {
   const text = useText();
   const homes = useHomes();
-  // When the screen began to show the home the route names: a list read since that lacks it
-  // says that the person left it, and the screen shows their first home, which a read that
-  // fails later keeps.
-  const [opened, setOpened] = useState({ homeId, at: homes.dataUpdatedAt });
-  if (opened.homeId !== homeId) setOpened({ homeId, at: homes.dataUpdatedAt });
+  // A list read since the screen began to show the home the route names, which lacks it, says
+  // that the person left it: the screen shows their first home, which a read that fails later
+  // keeps.
+  const readSince = useReadSinceShown(homes, homeId);
   if (homes.isPending) {
     return (
       <Screen style={styles.view}>
@@ -66,7 +65,7 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
   // of date (TanStack Query's `isLoadingError` and `isRefetchError`), and so does one that
   // fails once a list read since the screen opened showed the person's first home in its place.
   // The welcome, which says that the person has no home, gives way to why.
-  const left = homes.dataUpdatedAt > opened.at && (homes.data?.length ?? 0) > 0;
+  const left = readSince && (homes.data?.length ?? 0) > 0;
   if (homes.isLoadingError || (named === undefined && homes.isRefetchError && !left)) {
     return (
       <Screen style={styles.view}>

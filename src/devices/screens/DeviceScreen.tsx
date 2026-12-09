@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useReadSinceShown } from '@/src/shared/queries';
 
 import { devicesOf } from '../domain/keys';
 import { kindOf } from '../domain/kinds';
@@ -67,6 +67,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
     waits: (devices) =>
       readsLater(later) || following(devices?.find((each) => each.id === deviceId)),
   });
+  const readSince = useReadSinceShown(devices, `${home.id} ${deviceId}`);
   // A read that shows a channel change come late starts the device's check from that read. The
   // state follows the read as the page renders, as React adjusts state that follows a prop
   // (react.dev, You Might Not Need an Effect, "Adjusting some state when a prop changes").
@@ -87,8 +88,9 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   // the device was in it, which a failed read cannot tell from a device gone. A read that fails
   // once the device is known keeps the page, and says in place that it may be out of date
   // (TanStack Query's `isLoadingError` and `isRefetchError`; TkDodo, "Status Checks in React
-  // Query").
-  if (devices.isLoadingError || (device === undefined && devices.isRefetchError)) {
+  // Query"), and so does one that fails once a list read since the page opened said that the
+  // device is gone.
+  if (devices.isLoadingError || (device === undefined && devices.isRefetchError && !readSince)) {
     return (
       <Screen style={styles.page}>
         <Notice role="alert" ink="danger">
@@ -106,6 +108,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   if (device === undefined) {
     return (
       <Screen style={styles.page}>
+        <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
         <Text ink="textMuted">{text('devices.device.missing')}</Text>
       </Screen>
     );

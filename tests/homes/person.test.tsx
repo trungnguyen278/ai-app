@@ -520,6 +520,37 @@ describe('a read that fails', () => {
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');
   });
 
+  test('of the people, once a read showed the person gone: that stays, under the notice', async () => {
+    const at = await household();
+    const ba = await at.member('Bà');
+    const { down, queries } = await lookAtBa(at);
+    await at.api.removeMember(at.home.id, ba);
+    await readAgain(queries);
+    expect(await screen.findByText('This person is no longer in the home.')).toBeOnTheScreen();
+    down.add('members');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('This person is no longer in the home.')).toBeOnTheScreen();
+  });
+
+  test('of the homes, once a read showed the person not in the home: that stays, under the notice', async () => {
+    const at = await household();
+    const minh = await at.member('Minh');
+    const { down, transport } = failing(at.cloud);
+    const queries = untried();
+    await look(at, 'minh', 'Minh', queries, transport);
+    // Linh removes Minh, and a read tells his page.
+    await at.api.removeMember(at.home.id, minh);
+    await readAgain(queries);
+    expect(await screen.findByText('You are not in this home.')).toBeOnTheScreen();
+    down.add('homes');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('You are not in this home.')).toBeOnTheScreen();
+  });
+
   test('over a list read before the person was in it: why, not that they left', async () => {
     const at = await household();
     const ba = await at.member('Bà');

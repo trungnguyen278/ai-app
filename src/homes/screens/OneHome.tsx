@@ -6,7 +6,9 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
+import { Outdated, useReadSinceShown } from '@/src/shared/queries';
 
+import { HOMES_READ } from '../domain/keys';
 import { useHomes } from '../services/homes';
 
 /**
@@ -22,6 +24,7 @@ export function OneHome({
 }) {
   const text = useText();
   const homes = useHomes();
+  const readSince = useReadSinceShown(homes, homeId);
   if (homes.isPending) {
     return (
       <Screen style={styles.page}>
@@ -36,8 +39,9 @@ export function OneHome({
   // A read that fails once the home is known keeps the page, which a later read brings up to
   // date: a screen in use, such as a device's set-up, is not lost to one failure. One that fails
   // over a list read before the home was in it, such as one just joined, shows why: a failed
-  // read cannot tell it from a home the person left.
-  if (homes.isLoadingError || (home === undefined && homes.isRefetchError)) {
+  // read cannot tell it from a home the person left. One that fails once a list read since the
+  // page opened said that the person is not in the home keeps saying so.
+  if (homes.isLoadingError || (home === undefined && homes.isRefetchError && !readSince)) {
     return (
       <Screen style={styles.page}>
         <Notice role="alert" ink="danger">
@@ -55,6 +59,7 @@ export function OneHome({
   if (home === undefined) {
     return (
       <Screen style={styles.page}>
+        <Outdated reads={[HOMES_READ]} />
         <Text ink="textMuted">{text('homes.missing')}</Text>
       </Screen>
     );

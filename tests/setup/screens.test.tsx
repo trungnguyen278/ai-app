@@ -16,7 +16,7 @@ import { groupCode, RadioProvider, SetupScreen } from '@/src/setup';
 import { Account, signedIn } from '../account/render';
 import { camera, resetCamera } from '../mocks/camera';
 import { renderScreen } from '../render';
-import { failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
+import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 import { HOME, qrOf, scan, world } from './world';
 
 jest.mock('expo-camera', () => jest.requireActual('../mocks/camera'));
@@ -30,6 +30,9 @@ jest.setTimeout(60_000);
 // The exchange's scrypt takes a while: each step after the code is waited for this long.
 const LONG = { timeout: 20_000 };
 const CONTINUE = { name: 'Continue' };
+/** What "Ready" says of a device that did not come online in time. */
+const LATE =
+  'Robot is not online yet. Check that it is on, and within reach of its Wi-Fi network. Its page shows when it comes online.';
 // MF2 isolates each value it places in a text (Unicode's FSI and PDI): the texts that hold one
 // are read without them, and a button's name with them.
 const FSI = String.fromCodePoint(0x2068);
@@ -352,13 +355,11 @@ describe('adding a device', () => {
     jest.useFakeTimers();
     await fireEvent.press(screen.getByRole('button', CONTINUE));
     expect(await screen.findByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
-    const late =
-      'Robot is not online yet. Check that it is on, and within reach of its Wi-Fi network. Its page shows when it comes online.';
-    expect(screen.queryByText(late, UNMARKED)).toBeNull();
+    expect(screen.queryByText(LATE, UNMARKED)).toBeNull();
     await act(async () => {
       jest.advanceTimersByTime(runtimeSettings().setup.online_timeout * 1000);
     });
-    expect(screen.getByText(late, UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByText(LATE, UNMARKED)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Open its page' }));
     expect(router.replace).toHaveBeenCalledWith(
       `/homes/${made.home.id}/devices/${device.id.toLowerCase()}`,
@@ -595,20 +596,55 @@ describe('when something goes wrong', () => {
     expect(screen.getByText(/^Add a device to/)).toBeOnTheScreen();
   });
 
-  test('a read of the devices that fails, on the name and "Ready": they stay, under the notice', async () => {
+  test.each(['homes', 'devices'] as const)(
+    'a read of the %s that fails, on the name and "Ready": they stay, under the notice',
+    async (read) => {
+      const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+      const cloud = failing(made.cloud);
+      const queries = untried();
+      await open(made, made.secrets, cloud.transport, queries);
+      await toCamera();
+      await show(qrOf(made.devices[0]));
+      expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+      cloud.down.add(read);
+      await readAgain(queries);
+      expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+      expect(screen.getByRole('header', { name: 'Name the device' })).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('button', CONTINUE));
+      expect(
+        await screen.findByText('Waiting for Robot to come online', UNMARKED),
+      ).toBeOnTheScreen();
+      expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    },
+  );
+
+  test('"Ready" before any read of the devices: why, in place of blaming the device, and Try again', async () => {
     const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
     const cloud = failing(made.cloud);
-    const queries = untried();
-    await open(made, made.secrets, cloud.transport, queries);
+    cloud.down.add('devices');
+    await open(made, made.secrets, cloud.transport, untried());
     await toCamera();
     await show(qrOf(made.devices[0]));
     expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
-    cloud.down.add('devices');
-    await readAgain(queries);
-    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Name the device' })).toBeOnTheScreen();
+    jest.useFakeTimers();
     await fireEvent.press(screen.getByRole('button', CONTINUE));
-    expect(await screen.findByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
-    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(screen.getByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
+    // The page reads the devices every few seconds meanwhile, and each read fails.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(runtimeSettings().setup.online_timeout * 1000);
+    });
+    expect(screen.queryByText(LATE, UNMARKED)).toBeNull();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    // Try again, while the read is under way: busy. The held read is let go in a timer.
+    jest.useRealTimers();
+    cloud.down.clear();
+    cloud.held.add('devices');
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeBusy());
+    await cloud.release();
+    await waitFor(() => expect(screen.queryByText(CANNOT_SERVE)).toBeNull());
+    // Read, the devices say the device is not online: now it is to blame.
+    expect(screen.getByText(LATE, UNMARKED)).toBeOnTheScreen();
   });
 });
