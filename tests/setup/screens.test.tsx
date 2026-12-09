@@ -2,13 +2,17 @@
 // Adding a device, as a person sees it (ADR-0013 of ai-platform): the explanation, Bluetooth, the
 // code, the network, the name and "Ready", each failure in its own words; against simulated
 // devices in set-up and the simulated cloud.
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { AppState, Linking, type AppStateStatus } from 'react-native';
 
 import { MemorySecrets } from '@/src/account';
+import { devicesOf, useDevices } from '@/src/devices';
+import { HOMES_READ } from '@/src/homes';
 import type { CloudRequest, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
+import type { App } from '@/src/shared/protocols';
 import { newQueryClient } from '@/src/shared/queries';
 import type { DeviceServer } from '@/src/setup';
 import { groupCode, RadioProvider, SetupScreen } from '@/src/setup';
@@ -16,7 +20,15 @@ import { groupCode, RadioProvider, SetupScreen } from '@/src/setup';
 import { Account, signedIn } from '../account/render';
 import { camera, resetCamera } from '../mocks/camera';
 import { renderScreen } from '../render';
-import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
+import {
+  CANNOT_SERVE,
+  failing,
+  heard,
+  OUTDATED,
+  READS,
+  readAgain,
+  untried,
+} from '../shared/cloud/failing';
 import { HOME, qrOf, scan, world } from './world';
 
 jest.mock('expo-camera', () => jest.requireActual('../mocks/camera'));
@@ -39,6 +51,11 @@ const FSI = String.fromCodePoint(0x2068);
 const PDI = String.fromCodePoint(0x2069);
 const UNMARKED = { normalizer: (text: string) => text.split(FSI).join('').split(PDI).join('') };
 const isolated = (value: string) => FSI + value + PDI;
+/** The late notice, as a screen reader says it. */
+const LATE_NOTICE = { name: isolated('Robot') + LATE.slice('Robot'.length) };
+const WAITING = 'Waiting for Robot to come online';
+/** What "Ready" says of a device no longer in the home. */
+const MISSING = { name: 'This device is no longer in the home.' };
 /** The name of a network's row, as a screen reader says it. */
 const row = (network: string, status: string) => ({
   name: `${isolated(network)}, ${isolated(status)}`,
@@ -54,6 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+  onlineManager.setOnline(true);
 });
 
 /** The screen "Add a device" of `made`'s home, for the person whose session `secrets` holds. */
@@ -71,6 +89,27 @@ async function open(
     </Account>,
   );
   await screen.findByText(/^(Add a device to|Only the home's owner)/, undefined, LONG);
+}
+
+/**
+ * Time enough for the late notice: the deadline, then a read of the devices that ends after it.
+ * The reads come every `online_poll` seconds, one of them perhaps at the deadline itself, and
+ * TanStack Query tells of a read on a timer of its own: two polls hold a read after the deadline
+ * that the page has heard of.
+ */
+function pastDeadline() {
+  const { online_timeout, online_poll } = runtimeSettings().setup;
+  return (online_timeout + 2 * online_poll) * 1000;
+}
+
+/** Until the cache's list of the home's devices holds `made`'s device. */
+async function listed(queries: ReturnType<typeof untried>, made: World) {
+  const id = made.devices[0].id.toLowerCase();
+  await waitFor(() =>
+    expect(
+      queries.getQueryData<App.Device[]>(devicesOf(made.home.id))?.some((each) => each.id === id),
+    ).toBe(true),
+  );
 }
 
 /** Past the explanation and Bluetooth, to the camera. */
@@ -357,9 +396,9 @@ describe('adding a device', () => {
     expect(await screen.findByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
     expect(screen.queryByText(LATE, UNMARKED)).toBeNull();
     await act(async () => {
-      jest.advanceTimersByTime(runtimeSettings().setup.online_timeout * 1000);
+      await jest.advanceTimersByTimeAsync(pastDeadline());
     });
-    expect(screen.getByText(LATE, UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Open its page' }));
     expect(router.replace).toHaveBeenCalledWith(
       `/homes/${made.home.id}/devices/${device.id.toLowerCase()}`,
@@ -615,6 +654,9 @@ describe('when something goes wrong', () => {
         await screen.findByText('Waiting for Robot to come online', UNMARKED),
       ).toBeOnTheScreen();
       expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+      // A read has shown the device: why the latest failed is the notice's alone.
+      await heard();
+      expect(screen.queryByRole('alert')).toBeNull();
     },
   );
 
@@ -628,7 +670,7 @@ describe('when something goes wrong', () => {
     expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
     jest.useFakeTimers();
     await fireEvent.press(screen.getByRole('button', CONTINUE));
-    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.getByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
     // The page reads the devices every few seconds meanwhile, and each read fails.
     await act(async () => {
@@ -645,6 +687,301 @@ describe('when something goes wrong', () => {
     await cloud.release();
     await waitFor(() => expect(screen.queryByText(CANNOT_SERVE)).toBeNull());
     // Read, the devices say the device is not online: now it is to blame.
-    expect(screen.getByText(LATE, UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+
+  test('"Ready" over a list read before the device was added: why, in place, not that the device is late', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    // The home's devices as its page left them before "Add a device": none yet.
+    queries.setQueryData(devicesOf(made.home.id), []);
+    cloud.down.add('devices');
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
+    // Said once: in place, not again above the page.
+    expect(screen.queryByText(OUTDATED)).toBeNull();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(runtimeSettings().setup.online_timeout * 1000);
+    });
+    expect(screen.queryByText(LATE, UNMARKED)).toBeNull();
+    expect(screen.getByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
+    jest.useRealTimers();
+    cloud.down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(CANNOT_SERVE)).toBeNull());
+    expect(screen.getByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+
+  test('"Ready" while the phone is offline, the devices never read: the device is not blamed', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    cloud.down.add('devices');
+    await open(made, made.secrets, cloud.transport, untried());
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    // TanStack Query holds the reads while the phone is offline, and records no failure.
+    await act(async () => onlineManager.setOnline(false));
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText('Waiting for Robot to come online', UNMARKED)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(runtimeSettings().setup.online_timeout * 1000);
+    });
+    expect(screen.queryByText(LATE, UNMARKED)).toBeNull();
+    // Online again, a read shows the device, not online: now it is late.
+    jest.useRealTimers();
+    cloud.down.clear();
+    await act(async () => onlineManager.setOnline(true));
+    expect(await screen.findByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+});
+
+/**
+ * The cloud's answers to reads of a home's devices, as the cloud was when each was sent, heard
+ * only on `deliver`: a read under way as set-up adds a device began before it.
+ */
+function sentBefore(cloud: Transport) {
+  const kept: (() => void)[] = [];
+  let keeping = true;
+  const transport: Transport = {
+    send: (request) => {
+      if (
+        !keeping ||
+        request.method !== 'GET' ||
+        !READS.devices.test(request.target.split('?')[0])
+      ) {
+        return cloud.send(request);
+      }
+      const answer = cloud.send(request);
+      return new Promise((resolve) => kept.push(() => resolve(answer)));
+    },
+  };
+  const deliver = async () => {
+    keeping = false;
+    await act(async () => {
+      for (const go of kept.splice(0)) go();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  return { transport, deliver };
+}
+
+/** What reads a home's devices beside set-up, as the home's page under it does. */
+function Devices({ homeId }: { homeId: string }) {
+  useDevices(homeId);
+  return null;
+}
+
+describe('"Ready", from reads since the device was added', () => {
+  test('offline, once the name page has read the device: late only once a read after the deadline shows it', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    await listed(queries, made);
+    // TanStack Query holds the reads while the phone is offline: the device may come online
+    // meanwhile, and only the phone cannot tell.
+    await act(async () => onlineManager.setOnline(false));
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(pastDeadline());
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Online again, a read shows the device, still offline: now it is late.
+    jest.useRealTimers();
+    await act(async () => onlineManager.setOnline(true));
+    expect(await screen.findByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+
+  test('offline before any read since, over a list from before without the device: neither late nor gone', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    // The home's devices as its page left them before "Add a device": none yet, and no failure.
+    queries.setQueryData(devicesOf(made.home.id), []);
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    await act(async () => onlineManager.setOnline(false));
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(pastDeadline());
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    jest.useRealTimers();
+    await act(async () => onlineManager.setOnline(true));
+    expect(await screen.findByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+
+  test.each([false, true])(
+    'a device set up again, which the list from before shows online: %s; every read since fails',
+    async (connected) => {
+      const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+      // An earlier set-up registered it in the home; it lost its state, and offers set-up again.
+      await scan(made.start().flow, made.devices[0]);
+      const before = (await made.api.devices(made.home.id)).devices.map((each) => ({
+        ...each,
+        connected,
+      }));
+      made.devices[0].openSetUp();
+      const cloud = failing(made.cloud);
+      const queries = untried();
+      queries.setQueryData(devicesOf(made.home.id), before);
+      cloud.down.add('devices');
+      await open(made, made.secrets, cloud.transport, queries);
+      await toCamera();
+      await show(qrOf(made.devices[0]));
+      expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+      jest.useFakeTimers();
+      await fireEvent.press(screen.getByRole('button', CONTINUE));
+      expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
+      expect(screen.getByText(WAITING, UNMARKED)).toBeOnTheScreen();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(pastDeadline());
+      });
+      // Neither ready nor late from the list read before: why, alone.
+      expect(screen.queryByText(/is ready$/, UNMARKED)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(screen.getByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
+    },
+  );
+
+  test('a device removed meanwhile, by someone else: said, and the way back to the home', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    await listed(queries, made);
+    await made.api.removeDevice(made.home.id, made.devices[0].id.toLowerCase());
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    // Past the setting's deadline too: gone, not late.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(pastDeadline());
+    });
+    expect(screen.getByRole('alert', MISSING)).toBeOnTheScreen();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(WAITING, UNMARKED)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open its page' })).toBeNull();
+    jest.useRealTimers();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(router.back).toHaveBeenCalled();
+  });
+
+  test('a device removed once online, after a rename that said so: gone, not ready', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê' }] });
+    const queries = untried();
+    await open(made, made.secrets, made.cloud, queries);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    // The device reaches the cloud: the rename's answer says that it is online.
+    await waitFor(async () =>
+      expect((await made.api.devices(made.home.id)).devices[0]?.connected).toBe(true),
+    );
+    await type('setup-name', 'Bé Na');
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(
+      await screen.findByRole('header', { name: `${isolated('Bé Na')} is ready` }),
+    ).toBeTruthy();
+    await made.api.removeDevice(made.home.id, made.devices[0].id.toLowerCase());
+    await readAgain(queries);
+    expect(await screen.findByRole('alert', MISSING)).toBeOnTheScreen();
+    expect(screen.queryByText(/is ready$/, UNMARKED)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+  });
+
+  test('a rename over a list from before, which reads fail to bring up to date: why, not gone', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    queries.setQueryData(devicesOf(made.home.id), []);
+    cloud.down.add('devices');
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    await type('setup-name', 'Robot of the kitchen');
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
+    await heard();
+    expect(screen.queryByRole('alert', MISSING)).toBeNull();
+    expect(
+      screen.getByText('Waiting for Robot of the kitchen to come online', UNMARKED),
+    ).toBeOnTheScreen();
+  });
+
+  test("before a read since: the homes' failure in the notice, and each failure said once", async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    const queries = untried();
+    queries.setQueryData(devicesOf(made.home.id), []);
+    await open(made, made.secrets, cloud.transport, queries);
+    await toCamera();
+    // The devices' read since the device was added stays under way.
+    cloud.held.add('devices');
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    cloud.down.add('homes');
+    await act(async () => {
+      await queries.refetchQueries(HOMES_READ);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
+    // The devices cannot be read either: why, once, in place.
+    cloud.down.add('devices');
+    await cloud.release();
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
+    expect(screen.getAllByText(CANNOT_SERVE)).toHaveLength(1);
+    expect(screen.queryByRole('status', { name: OUTDATED })).toBeNull();
+  });
+
+  test('a read under way as the device is added, which began before: neither its list nor gone', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = sentBefore(made.cloud);
+    // The home's page, under set-up, reads the home's devices: none yet.
+    await renderScreen(
+      <Account transport={cloud.transport} secrets={made.secrets} queries={untried()}>
+        <RadioProvider radio={made.radio}>
+          <Devices homeId={made.home.id} />
+          <SetupScreen homeId={made.home.id} />
+        </RadioProvider>
+      </Account>,
+    );
+    await screen.findByText(/^Add a device to/, undefined, LONG);
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    await cloud.deliver();
+    expect(screen.queryByRole('alert', MISSING)).toBeNull();
+    expect(screen.getByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Open its page' })).toBeOnTheScreen();
   });
 });

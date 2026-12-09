@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The end of set-up: the device's name, then the device, once it is online; or a device that has
 // another network now.
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -12,7 +13,8 @@ import { failureMessage, Refused } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated, useLoadingError } from '@/src/shared/queries';
+import { goBack } from '@/src/shared/navigation';
+import { Outdated, useLoadingError, useReadSince } from '@/src/shared/queries';
 
 import { shownSsid } from '../domain/wifi';
 import type { NetworkStatus } from '../services/session';
@@ -27,11 +29,34 @@ export function Added({
   device: App.Device;
   added: boolean;
 }) {
-  const [named, setNamed] = useState(false);
+  const queries = useQueryClient();
+  // What "Ready" says of the device, that it is online, late or gone, comes from a read of the
+  // home's devices that ended since set-up added it, the moment the cloud had registered it, so
+  // the name page's read counts: from Ready's opening, the page would wait for a read of its own
+  // after the name page's had shown the device online. A list read before, such as the one the
+  // home's page left, lacks a new device, and holds one set up again as it was then.
+  const sinceAdded = useReadSince(useDevices(home.id), device.id);
+  // A read under way may have begun before the registration: it is dropped, and the devices are
+  // read again, so that a read that ends since began since. TanStack Query drops a read under way
+  // for `invalidateQueries` only in a query with data (@tanstack/query-core 5.105.3, `fetch`'s
+  // `cancelRefetch`), hence `cancelQueries` first.
+  useEffect(() => {
+    const queryKey = devicesOf(home.id);
+    void queries.cancelQueries({ queryKey }).then(() => queries.invalidateQueries({ queryKey }));
+  }, [queries, home.id]);
+  // The device as the name page left it: renamed, as the cloud answered the rename.
+  const [named, setNamed] = useState<{ device: App.Device }>();
   if (named) {
-    return <Ready home={home} device={device} />;
+    return <Ready home={home} device={named.device} sinceAdded={sinceAdded} />;
   }
-  return <Name home={home} device={device} added={added} onNamed={() => setNamed(true)} />;
+  return (
+    <Name
+      home={home}
+      device={device}
+      added={added}
+      onNamed={(renamed) => setNamed({ device: renamed ?? device })}
+    />
+  );
 }
 
 /**
@@ -47,7 +72,7 @@ function Name({
   home: App.Home;
   device: App.Device;
   added: boolean;
-  onNamed: () => void;
+  onNamed: (renamed?: App.Device) => void;
 }) {
   const text = useText();
   const nameOf = useDeviceNames();
@@ -73,9 +98,9 @@ function Name({
     rename.mutate(
       { device: current, name: chosen },
       {
-        onSuccess: () => {
+        onSuccess: (renamed) => {
           haptic('success');
-          onNamed();
+          onNamed(renamed);
         },
         // Renamed meanwhile, by someone else: what the person typed stays, to send again.
         onError: () => haptic('error'),
@@ -114,12 +139,23 @@ function Name({
 
 /**
  * Waiting for the device to reach the cloud, then "Ready", and its page (ADR-0013, decision 7).
- * The home's devices are read again until it is online; one that takes longer than the setting
- * `online_timeout` is said to, with what to check. While no read of them has succeeded, a
- * failed one says why in its place, with Try again: the page cannot tell whether the device is
- * online, and the device is not to blame.
+ * The home's devices are read again until it is online. What the page says of the device comes
+ * only from a read that ended since set-up added it (`sinceAdded`): that it is online, or no
+ * longer in the home; and that it is late, with what to check, only once a read that ended after
+ * the setting `online_timeout` shows it offline. Until such a read, the device is not to blame: a
+ * read that failed says why in place, with Try again, whether the cache held nothing or a list
+ * read before, which the home's page leaves; and a read that waits, as for a phone offline, or
+ * keeps failing, blames no one.
  */
-function Ready({ home, device }: { home: App.Home; device: App.Device }) {
+function Ready({
+  home,
+  device,
+  sinceAdded,
+}: {
+  home: App.Home;
+  device: App.Device;
+  sinceAdded: boolean;
+}) {
   const text = useText();
   const nameOf = useDeviceNames();
   const { online_poll, online_timeout } = runtimeSettings().setup;
@@ -127,16 +163,28 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
     interval: online_poll,
     waits: (devices) => devices?.some((each) => each.id === device.id && each.connected) !== true,
   });
-  const unread = useLoadingError(devices);
-  const now = devices.data?.find((each) => each.id === device.id) ?? device;
+  // The device as the latest read since it was added shows it, and gone if that read lacks it;
+  // until then, as the cloud last answered set-up: its registration, or the rename.
+  const listed = sinceAdded ? devices.data?.find((each) => each.id === device.id) : undefined;
+  const missing = sinceAdded && listed === undefined;
+  const now = listed ?? device;
   const name = nameOf(now);
-  const online = now.connected === true;
-  const [late, setLate] = useState(false);
+  const online = !missing && now.connected === true;
+  // A read that fails before one since the device was added has nothing to show of it: why
+  // stays in place while Try again reads it, since a query with data keeps its error until a
+  // read succeeds.
+  const unread =
+    useLoadingError(devices) ?? (sinceAdded ? undefined : (devices.error ?? undefined));
+  const [passed, setPassed] = useState(false);
   useEffect(() => {
     if (online) return;
-    const timer = setTimeout(() => setLate(true), online_timeout * 1000);
+    const timer = setTimeout(() => setPassed(true), online_timeout * 1000);
     return () => clearTimeout(timer);
   }, [online, online_timeout]);
+  // Late once a read that ended after the deadline shows the device offline: a read paused, or
+  // failing, since then tells nothing of it.
+  const readAfter = useReadSince(devices, passed);
+  const late = passed && readAfter && listed !== undefined && !online;
   useEffect(() => {
     if (online) haptic('success');
   }, [online]);
@@ -144,17 +192,29 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
 
   return (
     <Screen scroll style={styles.page}>
-      <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
+      {/* Each failure is said once: while why the devices could not be read is said in place,
+          the notice would say it again, or the homes' in the same words. */}
+      <Outdated
+        reads={unread === undefined ? [HOMES_READ, { queryKey: devicesOf(home.id) }] : []}
+      />
       {online ? (
         <Text variant="title">{text('setup.ready.title', { name })}</Text>
       ) : (
-        <View style={styles.waiting}>
-          <Pulse />
-        </View>
+        !missing && (
+          <View style={styles.waiting}>
+            <Pulse />
+          </View>
+        )
       )}
-      <Notice role="status">
-        {text(online ? 'setup.ready.online' : 'setup.ready.waiting', { name })}
-      </Notice>
+      {missing ? (
+        <Notice role="alert" ink="danger">
+          {text('devices.device.missing')}
+        </Notice>
+      ) : (
+        <Notice role="status">
+          {text(online ? 'setup.ready.online' : 'setup.ready.waiting', { name })}
+        </Notice>
+      )}
       {unread !== undefined ? (
         <View style={styles.part}>
           <Notice role="alert" ink="danger">
@@ -168,18 +228,25 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
           />
         </View>
       ) : (
-        !online &&
         late && (
           <Notice role="alert" ink="danger">
             {text('setup.ready.late', { name })}
           </Notice>
         )
       )}
-      <Button
-        variant={online ? 'primary' : 'secondary'}
-        label={text(online ? 'setup.done' : 'setup.ready.open')}
-        onPress={open}
-      />
+      {missing ? (
+        <Button
+          variant="secondary"
+          label={text('setup.close')}
+          onPress={() => goBack(`/homes/${home.id}`)}
+        />
+      ) : (
+        <Button
+          variant={online ? 'primary' : 'secondary'}
+          label={text(online ? 'setup.done' : 'setup.ready.open')}
+          onPress={open}
+        />
+      )}
     </Screen>
   );
 }

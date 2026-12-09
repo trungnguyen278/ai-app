@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated, useReadSinceShown } from '@/src/shared/queries';
+import { Outdated, useReadSince } from '@/src/shared/queries';
 
 import { HOMES_READ, membersOf } from '../domain/keys';
 import { demotes, GIVEN_ROLES, hasAccount, roleOf, type GivenRole } from '../domain/people';
@@ -41,7 +41,7 @@ export function PersonScreen({ homeId, memberId }: { homeId: string; memberId: s
 function Person({ home, memberId }: { home: App.Home; memberId: string }) {
   const text = useText();
   const members = useMembers(home.id);
-  const readSince = useReadSinceShown(members, `${home.id} ${memberId}`);
+  const readSince = useReadSince(members, `${home.id} ${memberId}`);
   if (members.isPending) {
     return (
       <Screen style={styles.page}>

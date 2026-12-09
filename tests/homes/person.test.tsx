@@ -520,19 +520,23 @@ describe('a read that fails', () => {
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');
   });
 
-  test('of the people, once a read showed the person gone: that stays, under the notice', async () => {
-    const at = await household();
-    const ba = await at.member('Bà');
-    const { down, queries } = await lookAtBa(at);
-    await at.api.removeMember(at.home.id, ba);
-    await readAgain(queries);
-    expect(await screen.findByText('This person is no longer in the home.')).toBeOnTheScreen();
-    down.add('members');
-    await readAgain(queries);
-    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText('This person is no longer in the home.')).toBeOnTheScreen();
-  });
+  // Each read the page shows, the homes too: a notice that left one out would say nothing.
+  test.each(['members', 'homes'] as const)(
+    'of the %s, once a read showed the person gone: that stays, under the notice',
+    async (read) => {
+      const at = await household();
+      const ba = await at.member('Bà');
+      const { down, queries } = await lookAtBa(at);
+      await at.api.removeMember(at.home.id, ba);
+      await readAgain(queries);
+      expect(await screen.findByText('This person is no longer in the home.')).toBeOnTheScreen();
+      down.add(read);
+      await readAgain(queries);
+      expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('This person is no longer in the home.')).toBeOnTheScreen();
+    },
+  );
 
   test('of the homes, once a read showed the person not in the home: that stays, under the notice', async () => {
     const at = await household();
@@ -565,7 +569,7 @@ describe('a read that fails', () => {
         <PersonScreen homeId={at.home.id} memberId={ba} />
       </Account>,
     );
-    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.queryByText('This person is no longer in the home.')).toBeNull();
     down.clear();
     held.add('members');
@@ -588,7 +592,9 @@ describe('a read that fails', () => {
         <PersonScreen homeId={at.home.id} memberId={await at.member('Minh')} />
       </Account>,
     );
-    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    // The error page's alert: the notice above the page that the old list showed has the same
+    // words, from the cache, a moment before the page hears of the failure.
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.queryByText('You are not in this home.')).toBeNull();
     down.clear();
     held.add('homes');

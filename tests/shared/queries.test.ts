@@ -5,7 +5,7 @@ import { renderHook } from '@testing-library/react-native';
 
 import { loadSettings } from '@/app.config';
 import { Refused, SignedOut, Unavailable, Unreachable } from '@/src/shared/cloud';
-import { newQueryClient, retries, useReadSinceShown } from '@/src/shared/queries';
+import { newQueryClient, retries, useReadSince } from '@/src/shared/queries';
 import { ProtocolError } from '@/src/shared/protocols';
 
 const { queries } = loadSettings('development');
@@ -33,10 +33,10 @@ test('reads stay fresh for the configured time, and changes are never sent again
   expect(defaults.mutations?.retry).toBe(false);
 });
 
-test('a read since a page first showed its subject: any later success, a clock set back included', async () => {
+test('a read since a moment: any later success, a clock set back included', async () => {
   const { result, rerender } = await renderHook(
     ({ at, subject }: { at: number; subject: string }) =>
-      useReadSinceShown({ dataUpdatedAt: at }, subject),
+      useReadSince({ dataUpdatedAt: at }, subject),
     { initialProps: { at: 100, subject: 'a' } },
   );
   expect(result.current).toBe(false);
@@ -50,5 +50,18 @@ test('a read since a page first showed its subject: any later success, a clock s
   expect(result.current).toBe(false);
   // The phone's clock set back: a later read, though its time is earlier.
   await rerender({ at: 250, subject: 'b' });
+  expect(result.current).toBe(true);
+});
+
+test('a read since a deadline passed: none before it counts, nor the list it found', async () => {
+  const { result, rerender } = await renderHook(
+    ({ at, passed }: { at: number; passed: boolean }) =>
+      useReadSince({ dataUpdatedAt: at }, passed),
+    { initialProps: { at: 100, passed: false } },
+  );
+  await rerender({ at: 200, passed: false });
+  await rerender({ at: 200, passed: true });
+  expect(result.current).toBe(false);
+  await rerender({ at: 300, passed: true });
   expect(result.current).toBe(true);
 });

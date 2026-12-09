@@ -24,7 +24,7 @@ import {
   VIEW_BLEND,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useLoadingError, useReadSinceShown } from '@/src/shared/queries';
+import { Outdated, useLoadingError, useReadSince } from '@/src/shared/queries';
 
 import { homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
@@ -45,7 +45,7 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
   // A list read since the screen began to show the home the route names, which lacks it, says
   // that the person left it: the screen shows their first home, which a read that fails later
   // keeps.
-  const readSince = useReadSinceShown(homes, homeId);
+  const readSince = useReadSince(homes, homeId);
   if (homes.isPending) {
     return (
       <Screen style={styles.view}>
