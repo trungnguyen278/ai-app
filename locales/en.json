@@ -177,6 +177,7 @@
   "devices.update.refused.update_in_progress": "{$name} has started installing, and the install cannot be stopped now.",
   "devices.update.refused.unknown_channel": "{$name} does not follow that channel. The page shows the ones it does.",
   "devices.update.refused.timeout": "{$name} did not answer in time. The page shows what it reports now.",
+  "devices.update.refused.unanswered": "The answer from {$name} did not come through. The page shows what it reports now.",
   "setup.title": "Add a device",
   "setup.not_allowed": "Only the home's owner and its admins can add devices.",
   "setup.intro.title": "Add a device to {$home}",

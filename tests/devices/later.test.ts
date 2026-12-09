@@ -7,9 +7,20 @@ import {
   NOTHING_LATER,
   readsLater,
   runs,
+  unknownOutcome,
   type Later,
   type LaterEvent,
 } from '@/src/devices/domain/later';
+import {
+  OAuthRefused,
+  PROBLEM_TYPES,
+  Refused,
+  SignedOut,
+  Unavailable,
+  Unreachable,
+  type ProblemCode,
+} from '@/src/shared/cloud';
+import { ProtocolError } from '@/src/shared/protocols';
 
 const CHANNEL: LaterEvent = { type: 'answered', outcome: { kind: 'channel' } };
 const UNANSWERED: LaterEvent = { type: 'answered', outcome: { kind: 'unanswered' } };
@@ -27,6 +38,41 @@ function timeUp(later: Later, which: 'checks' | 'waits'): LaterEvent {
 function after(...events: LaterEvent[]): Later {
   return events.reduce(nextLater, NOTHING_LATER);
 }
+
+/** A refusal of an update request: the problem `code`, or one that its status says all of. */
+function refused(status: number, code?: ProblemCode): Refused {
+  return new Refused(
+    'installUpdate',
+    status,
+    code === undefined ? 'about:blank' : PROBLEM_TYPES + code,
+  );
+}
+
+describe("what the cloud's answer says of a request's outcome (the app API 1.13)", () => {
+  test.each([
+    ['a 500', new Unavailable('installUpdate', 500)],
+    ['a 502, an error of the device that the app API does not name', new Unavailable('x', 502)],
+    ['a 503', new Unavailable('installUpdate', 503)],
+    ["a 504, no answer within the cloud's wait", new Unavailable('installUpdate', 504)],
+    ['no answer, the phone offline', new Unreachable('offline')],
+    ['no answer, the app done waiting', new Unreachable('timeout')],
+  ])('%s: unknown, so followed', (_, error) => {
+    expect(unknownOutcome(error)).toBe(true);
+  });
+
+  test.each([
+    ["the device's refusal", refused(409, 'update_unavailable')],
+    ['a device offline, which nothing reached', refused(409, 'device_not_connected')],
+    ['a role that does not allow it', refused(403, 'role_required')],
+    ['too many requests', refused(429)],
+    ['a device gone from the home before the cloud read it back', refused(404)],
+    ['an answer that the app cannot read', new ProtocolError('installUpdate', '/', 'is not JSON')],
+    ['a session ended', new SignedOut('installUpdate')],
+    ['a refresh refused', new OAuthRefused('refresh', 400, 'invalid_grant')],
+  ])('%s: known, so not followed', (_, error) => {
+    expect(unknownOutcome(error)).toBe(false);
+  });
+});
 
 test('nothing asked: the page reads nothing later', () => {
   expect(readsLater(NOTHING_LATER)).toBe(false);

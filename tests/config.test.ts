@@ -93,9 +93,19 @@ describe("the settings keep to the app API's device_answer_timeout, 10 s at most
   // The limit's value is written here as the app API writes it, so that a wrong constant fails.
   const LIMIT = "the app API's device_answer_timeout (1.13, Limits)";
 
+  /**
+   * The simulated cloud's wait in the cases about another setting: below the limit, so that a
+   * bound held to that wait instead of the limit fails (one thing varies, the rest held apart).
+   */
+  const SIMULATED_WAIT = 3;
+
   /** The settings with `setting` of `[table]` at `value`, on top of every other one as it is. */
   function withSetting(table: string, setting: string, value: number) {
-    writeFileSync(join(directory, 'local.toml'), `[${table}]\n${setting} = ${value}\n`);
+    const simulated =
+      table === 'cloud.simulated'
+        ? ''
+        : `[cloud.simulated]\ndevice_answer_timeout = ${SIMULATED_WAIT}\n`;
+    writeFileSync(join(directory, 'local.toml'), `[${table}]\n${setting} = ${value}\n${simulated}`);
     return () => loadSettings('production', directory);
   }
 
