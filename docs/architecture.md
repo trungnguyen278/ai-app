@@ -127,7 +127,7 @@ Steps 5 and 6 need the owner's sign-in and the app ⇄ cloud protocol, which ai-
 
 - **What someone may tune** (a timeout, a retry, a limit, a colour) is in the app's configuration, required and commented. It comes as one file for every build, then a file for each environment: development, with the simulated device and cloud, and production.
 - **What belongs to one machine,** such as the address of a developer's own cloud, goes in `config/local.toml`, which git ignores; a cloud's address may come from the environment instead (`AI_APP_CLOUD_ADDRESS`). Without one, the app runs on the simulated cloud.
-- **Settings are checked** when the app starts or is built: against `config/schema.json`, then, for a rule between two settings that JSON Schema cannot state, by the loader in `app.config.ts`, such as an `http://` cloud only with `plain_http` (SEC-1) and a device's page following a request at least as long as the cloud waits for the device's answer.
+- **Settings are checked** when the app starts or is built: against `config/schema.json`, then, for a rule between two settings that JSON Schema cannot state, by the loader in `app.config.ts`, such as an `http://` cloud only with `plain_http` (SEC-1), and settings that a limit of a protocol bounds, which the loader names once, pointing to the limit: a device's page follows a request at least as long as the app API's `device_answer_timeout`, the app waits longer than it for the cloud's answer, and the simulated cloud waits no longer.
 - **The app holds no secret of the project's:** the cloud keeps the providers' keys.
 - **The name people see** comes from one setting.
 

@@ -7,13 +7,14 @@ import { Alert, Linking, type AlertButton } from 'react-native';
 
 import { DeviceScreen, HomeDevices } from '@/src/devices';
 import { HomeScreen } from '@/src/homes';
-import type {
-  CloudRequest,
-  CloudResponse,
-  DeviceHello,
-  Transport,
-  UpdateAnswer,
-  UpdateRequest,
+import {
+  Unreachable,
+  type CloudRequest,
+  type CloudResponse,
+  type DeviceHello,
+  type Transport,
+  type UpdateAnswer,
+  type UpdateRequest,
 } from '@/src/shared/cloud';
 import { devicesOf } from '@/src/devices/domain/keys';
 import { runtimeSettings } from '@/src/shared/config';
@@ -139,6 +140,27 @@ function timingOut(bi: Bi) {
     late.on && request.method === 'POST' && request.target.includes(':') ? GATEWAY : undefined,
   );
   return { late, ...counted };
+}
+
+/**
+ * Linh's way to the cloud, which counts her page's reads, and on which the cloud's answer to a
+ * channel change that it relayed to the device is lost: `lost` comes instead, a `5xx`, or no
+ * answer at all.
+ */
+function losing(bi: Bi, lost: number | 'none') {
+  const reads = { count: 0 };
+  const transport: Transport = {
+    send: async (request: CloudRequest): Promise<CloudResponse> => {
+      const response = await bi.cloud.send(request);
+      if (request.method === 'GET') reads.count += 1;
+      if (request.method !== 'POST' || !request.target.endsWith(':configureUpdates')) {
+        return response;
+      }
+      if (lost === 'none') throw new Unreachable('timeout');
+      return { status: lost, headers: {}, body: new Uint8Array() };
+    },
+  };
+  return { reads, transport };
 }
 
 /** The cloud's answer when it cannot serve. */
@@ -655,19 +677,17 @@ describe('the requests', () => {
   });
 
   test.each([
-    ['a refusal', 409, 'This update is no longer offered. The page shows what Bi reports now.'],
-    ['a cloud that cannot serve', 503, 'The cloud cannot serve just now. Try again later.'],
+    ['a refusal', 'This update is no longer offered. The page shows what Bi reports now.'],
+    // Any other 4xx: the request did not reach the device (the app API 1.13).
+    ['a device gone offline since the page read it', 'Bi is offline, so it cannot take this now.'],
   ])(
     '%s: said, the device read once, and not followed',
-    async (_, status, said) => {
+    async (why, said) => {
       const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } });
       bi.session.reply = async () => ({ error: 'update_unavailable' });
-      const { reads, transport } = counting(bi, (request) =>
-        status === 503 && request.target.endsWith(':installUpdate')
-          ? { status, headers: {}, body: new Uint8Array() }
-          : undefined,
-      );
+      const { reads, transport } = counting(bi);
       await look(bi, 'linh', transport);
+      if (why !== 'a refusal') bi.cloud.disconnectDevice(bi.robot.key);
       const before = reads.count;
       await fireEvent.press(screen.getByRole('button', INSTALL));
       expect(await screen.findByText(said, UNMARKED)).toBeOnTheScreen();
@@ -770,6 +790,41 @@ describe('the requests', () => {
     ).toBeOnTheScreen();
     await waitFor(() => expect(reads.count).toBeGreaterThan(before));
   });
+
+  test.each([
+    [
+      'no answer at all',
+      'none',
+      'The cloud cannot be reached. Check your connection, then try again.',
+    ],
+    ['a 500', 500, CANNOT_SERVE],
+    ['a 502', 502, CANNOT_SERVE],
+    ['a 503', 503, CANNOT_SERVE],
+    ['a 504', 504, TIMEOUT],
+  ] as const)(
+    'a channel change whose answer is lost, %s: said, and the page follows the device to what its new channel offers',
+    async (_, lost, said) => {
+      const alert = dialogs();
+      const bi = await withBi();
+      // The device takes the change at once, but its answer does not reach the page (the app API
+      // 1.13, Updating a device: What the answer says of the outcome).
+      bi.session.reply = answering({ channel: 'beta' });
+      const { reads, transport } = losing(bi, lost);
+      jest.useFakeTimers();
+      await look(bi, 'linh', transport);
+      await fireEvent.press(screen.getByRole('radio', { name: /^Beta/ }));
+      await act(async () => agree(alert));
+      expect(await screen.findByText(said, UNMARKED)).toBeOnTheScreen();
+      await advance(500);
+      const answered = reads.count;
+      // It reads beta's file a few seconds after its answer, and reports what beta offers.
+      await advance(3000);
+      bi.report({ channel: 'beta', available: '0.9.0-beta.1' });
+      await advance(2 * POLL);
+      expect(reads.count).toBeGreaterThan(answered);
+      expect(screen.getByText('Version 0.9.0-beta.1 is available.', UNMARKED)).toBeOnTheScreen();
+    },
+  );
 
   test('the page follows an install, reading the device while it goes', async () => {
     const waiting = { version: '0.8.0', state: 'waiting', waiting_for: 'idle' };

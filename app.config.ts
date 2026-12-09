@@ -28,6 +28,13 @@ export const SOURCE_LANGUAGE = 'en';
 // The design system's colours (ADR-0003), which the splash screen shares with the app.
 const PALETTE = join(__dirname, 'src', 'shared', 'design', 'palette.json');
 
+/**
+ * The most seconds that the cloud waits for a device's answer to an update request that it
+ * relays, before it answers `504`: a limit of the app API, which the settings keep to
+ * (platform/protocols/app/README.md, Limits, since 1.13).
+ */
+export const DEVICE_ANSWER_TIMEOUT = 10;
+
 type Table = { [key: string]: unknown };
 
 export interface Settings {
@@ -130,13 +137,19 @@ export function loadSettings(
         "developer's own machine (SEC-1)",
     );
   }
-  // A rule between two settings, which JSON Schema cannot state: a device's page follows a
-  // request at least as long as the cloud waits for the device's answer (the app API 1.12,
-  // Updating a device, An outcome that comes later).
-  if (settings.devices.follow_after_request < settings.cloud.simulated.device_answer_timeout) {
+  // The app API's limit on the cloud's wait for a device (Limits): a device's page follows a
+  // request at least as long as any cloud waits, the app waits longer than that for the cloud's
+  // answer, and the simulated cloud waits no longer (Updating a device).
+  const limit = "the app API's device_answer_timeout (1.13, Limits)";
+  if (settings.devices.follow_after_request < DEVICE_ANSWER_TIMEOUT) {
+    throw new Error(`configuration: /devices/follow_after_request must be at least ${limit}`);
+  }
+  if (settings.cloud.timeout <= DEVICE_ANSWER_TIMEOUT) {
+    throw new Error(`configuration: /cloud/timeout must be more than ${limit}`);
+  }
+  if (settings.cloud.simulated.device_answer_timeout > DEVICE_ANSWER_TIMEOUT) {
     throw new Error(
-      'configuration: /devices/follow_after_request must be at least ' +
-        '/cloud/simulated/device_answer_timeout (the app API 1.12)',
+      `configuration: /cloud/simulated/device_answer_timeout must be at most ${limit}`,
     );
   }
   return settings;

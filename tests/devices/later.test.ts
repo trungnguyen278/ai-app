@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What a device's page knows of requests whose outcome may come later, and so how long it reads
-// the device again (the app API 1.12, Updating a device: An outcome that comes later).
+// the device again (the app API 1.13, Updating a device: An outcome that comes later).
 import {
   movedLate,
   nextLater,

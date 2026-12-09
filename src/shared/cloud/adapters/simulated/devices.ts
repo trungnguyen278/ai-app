@@ -236,7 +236,9 @@ async function askDevice(
   checkMayManage(inHome(context, homeId, principal).member);
   const device = deviceIn(context, homeId, deviceId);
   await relay(context, device, asked);
-  return json(deviceAnswer(context, device));
+  // Read back: a device that left the home while the cloud waited for it is `404` (the app API
+  // 1.13, Updating a device).
+  return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
 
 // The devices' side.

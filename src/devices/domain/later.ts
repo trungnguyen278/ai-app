@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // What a device's page knows of a request whose outcome may come after the cloud's answer, and
-// so how long it reads the device again (the app API 1.12, Updating a device: An outcome that
-// comes later; the cloud link 3.9, Update requests).
+// so how long it reads the device again (the app API 1.13, Updating a device: An outcome that
+// comes later, and What the answer says of the outcome; the cloud link 3.9, Update requests).
 
 /**
  * What the cloud's answer to a request leaves the page knowing of what comes later:
  * - `channel`: the device answered a change of its channel, and reads the new channel's file
  *   next, which may offer it a version;
- * - `unanswered`: the device did not answer in time (`504`). The request may still reach it,
- *   whose late answer sets its `update` all the same. `channel` is the channel that the request
- *   asked for, if it did.
+ * - `unanswered`: no answer of the device's reached the page: the cloud's `5xx`, `504` when
+ *   the device did not answer in time, or no answer at all. The request may have reached it, or
+ *   may still, whose answer sets its `update` all the same. `channel` is the channel that the
+ *   request asked for, if it did.
  *
  * A refusal leaves nothing to come: the one read after it shows what the device reports.
  */

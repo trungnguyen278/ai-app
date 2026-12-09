@@ -357,6 +357,9 @@ class Replay {
           this.updating.slow = true;
           expect(this.updating.hello()).toBe('hello');
         }
+        if (step.note.includes('connection is good again') && this.updating !== undefined) {
+          this.updating.slow = false;
+        }
         continue;
       }
       const answer = steps[++index];
@@ -564,7 +567,7 @@ test('updates.json: a robot that the cloud refuses until it installs the update 
   expect(robot.linked).toBe(true);
 });
 
-test('update-requests.json: installing, joining the beta, cancelling, and requests that fail', async () => {
+test('update-requests.json: installing, joining the beta, cancelling, requests that fail, and an answer lost', async () => {
   let robot: UpdatingRobot | undefined;
   // The robot's answer comes at once, but on a poor connection, where the cloud's wait ends
   // first.
@@ -594,5 +597,6 @@ test('update-requests.json: installing, joining the beta, cancelling, and reques
     { type: 'update.install', version: '0.9.0-beta.2' },
     { type: 'update.cancel', version: '0.9.0-beta.2' },
     { type: 'update.configure', channel: 'stable' },
+    { type: 'update.configure', automatic: false },
   ]);
 });
