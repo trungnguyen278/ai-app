@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useReadSinceShown } from '@/src/shared/queries';
 
 import { HOMES_READ, membersOf } from '../domain/keys';
 import { demotes, GIVEN_ROLES, hasAccount, roleOf, type GivenRole } from '../domain/people';
@@ -41,6 +41,7 @@ export function PersonScreen({ homeId, memberId }: { homeId: string; memberId: s
 function Person({ home, memberId }: { home: App.Home; memberId: string }) {
   const text = useText();
   const members = useMembers(home.id);
+  const readSince = useReadSinceShown(members, `${home.id} ${memberId}`);
   if (members.isPending) {
     return (
       <Screen style={styles.page}>
@@ -55,8 +56,9 @@ function Person({ home, memberId }: { home: App.Home; memberId: string }) {
   // The error page is for a page with nothing to show: no read yet, or a list read before the
   // person was in it, which a failed read cannot tell from a person gone. A read that fails once
   // the person is known keeps the page, which says above it that it may be out of date (TanStack
-  // Query's `isLoadingError` and `isRefetchError`).
-  if (members.isLoadingError || (member === undefined && members.isRefetchError)) {
+  // Query's `isLoadingError` and `isRefetchError`), and so does one that fails once a list read
+  // since the page opened said that the person is gone.
+  if (members.isLoadingError || (member === undefined && members.isRefetchError && !readSince)) {
     return (
       <Screen style={styles.page}>
         <Notice role="alert" ink="danger">
@@ -74,6 +76,7 @@ function Person({ home, memberId }: { home: App.Home; memberId: string }) {
   if (member === undefined) {
     return (
       <Screen style={styles.page}>
+        <Outdated reads={[HOMES_READ, { queryKey: membersOf(home.id) }]} />
         <Text ink="textMuted">{text('homes.person.missing')}</Text>
       </Screen>
     );

@@ -12,7 +12,7 @@ import { failureMessage, Refused } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useLoadingError } from '@/src/shared/queries';
 
 import { shownSsid } from '../domain/wifi';
 import type { NetworkStatus } from '../services/session';
@@ -115,7 +115,9 @@ function Name({
 /**
  * Waiting for the device to reach the cloud, then "Ready", and its page (ADR-0013, decision 7).
  * The home's devices are read again until it is online; one that takes longer than the setting
- * `online_timeout` is said to, with what to check.
+ * `online_timeout` is said to, with what to check. While no read of them has succeeded, a
+ * failed one says why in its place, with Try again: the page cannot tell whether the device is
+ * online, and the device is not to blame.
  */
 function Ready({ home, device }: { home: App.Home; device: App.Device }) {
   const text = useText();
@@ -125,6 +127,7 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
     interval: online_poll,
     waits: (devices) => devices?.some((each) => each.id === device.id && each.connected) !== true,
   });
+  const unread = useLoadingError(devices);
   const now = devices.data?.find((each) => each.id === device.id) ?? device;
   const name = nameOf(now);
   const online = now.connected === true;
@@ -152,10 +155,25 @@ function Ready({ home, device }: { home: App.Home; device: App.Device }) {
       <Notice role="status">
         {text(online ? 'setup.ready.online' : 'setup.ready.waiting', { name })}
       </Notice>
-      {!online && late && (
-        <Notice role="alert" ink="danger">
-          {text('setup.ready.late', { name })}
-        </Notice>
+      {unread !== undefined ? (
+        <View style={styles.part}>
+          <Notice role="alert" ink="danger">
+            {text(failureMessage(unread))}
+          </Notice>
+          <Button
+            variant="secondary"
+            label={text('devices.retry')}
+            busy={devices.isFetching}
+            onPress={() => void devices.refetch()}
+          />
+        </View>
+      ) : (
+        !online &&
+        late && (
+          <Notice role="alert" ink="danger">
+            {text('setup.ready.late', { name })}
+          </Notice>
+        )
       )}
       <Button
         variant={online ? 'primary' : 'secondary'}
@@ -198,4 +216,5 @@ export function Moved({
 const styles = StyleSheet.create({
   page: { gap: SPACE.md },
   waiting: { alignItems: 'center', paddingVertical: SPACE.lg },
+  part: { gap: SPACE.md },
 });

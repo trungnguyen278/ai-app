@@ -65,9 +65,7 @@ export function failing(cloud: Transport) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   };
-  /** How many reads are held. */
-  const holding = () => waiting.length;
-  return { down, held, holding, reads, release, transport };
+  return { down, held, reads, release, transport };
 }
 
 /** A cache that tries no read again and holds nothing fresh: each read that fails shows at once. */

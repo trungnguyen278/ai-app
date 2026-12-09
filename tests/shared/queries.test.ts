@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The cache of what the cloud answers: only silence, or a cloud that cannot serve, is tried
 // again, as often as the configuration says; changes never are.
+import { renderHook } from '@testing-library/react-native';
+
 import { loadSettings } from '@/app.config';
 import { Refused, SignedOut, Unavailable, Unreachable } from '@/src/shared/cloud';
-import { newQueryClient, retries } from '@/src/shared/queries';
+import { newQueryClient, retries, useReadSinceShown } from '@/src/shared/queries';
 import { ProtocolError } from '@/src/shared/protocols';
 
 const { queries } = loadSettings('development');
@@ -29,4 +31,24 @@ test('reads stay fresh for the configured time, and changes are never sent again
   const defaults = newQueryClient(queries).getDefaultOptions();
   expect(defaults.queries?.staleTime).toBe(queries.stale_time * 1000);
   expect(defaults.mutations?.retry).toBe(false);
+});
+
+test('a read since a page first showed its subject: any later success, a clock set back included', async () => {
+  const { result, rerender } = await renderHook(
+    ({ at, subject }: { at: number; subject: string }) =>
+      useReadSinceShown({ dataUpdatedAt: at }, subject),
+    { initialProps: { at: 100, subject: 'a' } },
+  );
+  expect(result.current).toBe(false);
+  // A read that fails leaves the time of the last success.
+  await rerender({ at: 100, subject: 'a' });
+  expect(result.current).toBe(false);
+  await rerender({ at: 200, subject: 'a' });
+  expect(result.current).toBe(true);
+  // Another subject starts again, from what the cache holds now.
+  await rerender({ at: 300, subject: 'b' });
+  expect(result.current).toBe(false);
+  // The phone's clock set back: a later read, though its time is earlier.
+  await rerender({ at: 250, subject: 'b' });
+  expect(result.current).toBe(true);
 });

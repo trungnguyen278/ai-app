@@ -530,6 +530,27 @@ describe('a read that fails', () => {
     expect(reads('devices')).toBe(before + 1);
   });
 
+  test('of the devices, once a read showed the device gone: that stays, under the notice', async () => {
+    const at = await household();
+    const bi = await at.add('Bi');
+    const { down, transport } = failing(at.cloud);
+    const queries = untried();
+    await renderScreen(
+      <Account transport={transport} secrets={at.sessions.linh} queries={queries}>
+        <DeviceScreen homeId={at.home.id} deviceId={bi.id} />
+      </Account>,
+    );
+    expect(await screen.findByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+    await at.api.removeDevice(at.home.id, bi.id);
+    await readAgain(queries);
+    expect(await screen.findByText('This device is no longer in the home.')).toBeOnTheScreen();
+    down.add('devices');
+    await readAgain(queries);
+    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('This device is no longer in the home.')).toBeOnTheScreen();
+  });
+
   test("of the home's devices, before any: why, in their place, and Try again reads them", async () => {
     const at = await household();
     await at.add('Bi', HELLO);
