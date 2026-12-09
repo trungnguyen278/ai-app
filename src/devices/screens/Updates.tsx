@@ -3,7 +3,13 @@ import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { mayManage } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
-import { failureMessage, Refused, Unavailable, type ProblemCode } from '@/src/shared/cloud';
+import {
+  failureMessage,
+  Refused,
+  Unavailable,
+  Unreachable,
+  type ProblemCode,
+} from '@/src/shared/cloud';
 import {
   Button,
   ChoiceList,
@@ -37,8 +43,18 @@ import { useUpdateRequest, type UpdateRequest } from '../services/devices';
 
 type Translate = ReturnType<typeof useText>;
 
-/** Whether the device did not answer in time: the request may have reached it. */
+/**
+ * Whether no answer of the device's reached the page: the cloud answered with a `5xx`, `504`
+ * when the device did not answer in time, or no answer came at all. The request may have reached
+ * the device, or may still, so its outcome is unknown (the app API 1.13, Updating a device: What
+ * the answer says of the outcome). Any `4xx` says that nothing reached it.
+ */
 function unanswered(error: Error): boolean {
+  return error instanceof Unavailable || error instanceof Unreachable;
+}
+
+/** Whether the device did not answer within the cloud's wait (the app API, Updating a device). */
+function late(error: Error): boolean {
   return error instanceof Unavailable && error.status === 504;
 }
 
@@ -396,7 +412,7 @@ function refusal(text: Translate, error: Error, name: string): string {
     if (code !== undefined) return text(`devices.update.refused.${code}`, { name });
     if (error.is('role_required')) return text('devices.device.not_allowed');
   }
-  if (unanswered(error)) return text('devices.update.refused.timeout', { name });
+  if (late(error)) return text('devices.update.refused.timeout', { name });
   return text(failureMessage(error));
 }
 

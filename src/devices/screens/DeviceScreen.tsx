@@ -52,7 +52,7 @@ import { RequiredUpdate, Updates } from './Updates';
  * admins, renaming it and removing it from the home. Two devices may share a name: their pages
  * tell them apart. While the device updates, or must, the page reads it again every
  * `update_poll` seconds, to follow its install, and so for a while after a request whose outcome
- * may come later (the app API 1.12, Updating a device).
+ * may come later (the app API 1.13, Updating a device).
  */
 export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: string }) {
   return <OneHome homeId={homeId}>{(home) => <Device home={home} deviceId={deviceId} />}</OneHome>;

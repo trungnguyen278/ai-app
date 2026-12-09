@@ -89,33 +89,46 @@ test.each([
   expect(() => loadSettings('production', directory)).toThrow(problem);
 });
 
-describe("a device's page follows a request at least as long as the cloud waits for the device (the app API 1.12)", () => {
-  /** The settings with these two, on top of every other one as it is. */
-  function withTimes(follow: number, wait: number) {
-    writeFileSync(
-      join(directory, 'local.toml'),
-      `[devices]\nfollow_after_request = ${follow}\n\n[cloud.simulated]\ndevice_answer_timeout = ${wait}\n`,
-    );
+describe("the settings keep to the app API's device_answer_timeout, 10 s at most (1.13, Limits)", () => {
+  // The limit's value is written here as the app API writes it, so that a wrong constant fails.
+  const LIMIT = "the app API's device_answer_timeout (1.13, Limits)";
+
+  /** The settings with `setting` of `[table]` at `value`, on top of every other one as it is. */
+  function withSetting(table: string, setting: string, value: number) {
+    writeFileSync(join(directory, 'local.toml'), `[${table}]\n${setting} = ${value}\n`);
     return () => loadSettings('production', directory);
   }
 
   test.each([
-    ['shorter than the wait', 9, 10],
-    ['shorter than a longer wait', 20, 21],
-  ])('%s stops the build, named, without the values', (_, follow, wait) => {
-    expect(withTimes(follow, wait)).toThrow(
-      new Error(
-        'configuration: /devices/follow_after_request must be at least ' +
-          '/cloud/simulated/device_answer_timeout (the app API 1.12)',
-      ),
-    );
-  });
+    [
+      'a page that follows a request less long than a cloud may wait',
+      ['devices', 'follow_after_request', 9.999],
+      `/devices/follow_after_request must be at least ${LIMIT}`,
+    ],
+    [
+      'an app that waits for the cloud no longer than the cloud may wait for the device',
+      ['cloud', 'timeout', 10],
+      `/cloud/timeout must be more than ${LIMIT}`,
+    ],
+    [
+      'a simulated cloud that waits longer than the limit',
+      ['cloud.simulated', 'device_answer_timeout', 11],
+      `/cloud/simulated/device_answer_timeout must be at most ${LIMIT}`,
+    ],
+  ] as const)(
+    '%s stops the build, named, without the values',
+    (_, [table, setting, value], problem) => {
+      expect(withSetting(table, setting, value)).toThrow(new Error(`configuration: ${problem}`));
+    },
+  );
 
   test.each([
-    ['as long as the wait', 10, 10],
-    ['as long as a shorter wait', 3, 3],
-  ])('%s is enough', (_, follow, wait) => {
-    expect(withTimes(follow, wait)().devices.follow_after_request).toBe(follow);
+    ['following as long as the limit', ['devices', 'follow_after_request', 10]],
+    ['waiting for the cloud a little longer', ['cloud', 'timeout', 10.001]],
+    ['a simulated cloud that waits the limit', ['cloud.simulated', 'device_answer_timeout', 10]],
+    ['a simulated cloud that waits less', ['cloud.simulated', 'device_answer_timeout', 3]],
+  ] as const)('%s is enough', (_, [table, setting, value]) => {
+    expect(withSetting(table, setting, value)).not.toThrow();
   });
 });
 

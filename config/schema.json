@@ -100,7 +100,7 @@
       "properties": {
         "update_poll": { "type": "number", "exclusiveMinimum": 0 },
         "follow_after_request": {
-          "description": "At least cloud.simulated.device_answer_timeout, as the app API 1.12 asks: loadSettings checks it",
+          "description": "At least the app API's device_answer_timeout (1.13, Limits): loadSettings checks it",
           "type": "number",
           "exclusiveMinimum": 0
         }
@@ -162,7 +162,11 @@
           "maxLength": 128,
           "pattern": "^[ -~]+$"
         },
-        "timeout": { "type": "number", "exclusiveMinimum": 0 },
+        "timeout": {
+          "description": "More than the app API's device_answer_timeout (1.13, Limits): loadSettings checks it",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "retries": { "type": "integer", "minimum": 0 },
         "retry_delay": { "type": "number", "exclusiveMinimum": 0 },
         "page_size": {
@@ -236,7 +240,10 @@
               "maximum": 3600
             },
             "devices_per_home": { "$ref": "#/$defs/count" },
-            "device_answer_timeout": { "$ref": "#/$defs/seconds" },
+            "device_answer_timeout": {
+              "description": "At most the app API's device_answer_timeout (1.13, Limits): loadSettings checks it",
+              "$ref": "#/$defs/seconds"
+            },
             "nonce_rate": { "$ref": "#/$defs/rate" },
             "invitation_rate": { "$ref": "#/$defs/rate" },
             "challenge_rate": { "$ref": "#/$defs/rate" }

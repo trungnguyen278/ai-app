@@ -120,10 +120,11 @@ hidden = true
 update_poll = 2
 # Seconds that the page reads a device again, every update_poll, after a request whose outcome
 # the device may report later: a channel change, whose new channel's file the device reads once
-# it has answered, counted again from the read that shows a change come late; and a request that
-# it did not answer in time, which may still reach it (the cloud link 3.9, Update requests). At
-# least as long as the cloud waits for a device to answer a request, as the app API 1.12 asks
-# ([cloud.simulated] device_answer_timeout): loading the settings fails otherwise.
+# it has answered, counted again from the read that shows a change come late; and a request whose
+# outcome no answer told, a 5xx or none at all, which may have reached it, or may still (the
+# cloud link 3.9, Update requests). At least the app API's device_answer_timeout, the most that
+# any cloud waits for a device to answer a request (the app API 1.13, Limits): loading the
+# settings fails otherwise.
 follow_after_request = 10
 
 [cloud]
@@ -139,7 +140,9 @@ plain_http = false
 # (the app API, The exchange).
 client_id = "ai-app"
 # Seconds a request may take, from sending it to reading its answer, before the cloud counts
-# as unreachable.
+# as unreachable. More than the app API's device_answer_timeout, the most that the cloud waits
+# for a device's answer before it answers (the app API 1.13, Limits): loading the settings fails
+# otherwise.
 timeout = 15
 # How many times a request with an Idempotency-Key, which the protocol makes safe to repeat,
 # is sent again when no answer came, or when the cloud answered that its first copy still runs
@@ -194,7 +197,8 @@ challenge_lifetime = 300
 # How many devices a home may have: as SmartThings.
 devices_per_home = 300
 # Seconds the cloud waits for a device's answer to an update request that it relays, before it
-# answers 504.
+# answers 504: at most the app API's limit, 10 (the app API 1.13, Limits), or loading the
+# settings fails.
 device_answer_timeout = 10
 
 [cloud.simulated.nonce_rate]

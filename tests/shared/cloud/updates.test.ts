@@ -198,6 +198,35 @@ describe('the update requests', () => {
     expect(((await sim.read()).update as Body).channel).toBe('beta');
   });
 
+  test('a connection that the device loses while the cloud waits ends no wait: 504 at its end, never device_not_connected', async () => {
+    let timeOut = () => {};
+    const sim = await withRobot(() => new Promise((resolve) => (timeOut = () => resolve())));
+    sim.hello();
+    sim.session.reply = () => new Promise(() => undefined);
+    let settled = false;
+    const asked = sim.ask('configureUpdates', { channel: 'beta' }).finally(() => (settled = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    sim.cloud.disconnectDevice(sim.robot.key);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    timeOut();
+    expect((await asked).status).toBe(504);
+  });
+
+  test('a device removed from the home while the cloud waits for it: 404, as its read back is', async () => {
+    const sim = await withRobot();
+    sim.hello();
+    let answer = (_answer: UpdateAnswer) => {};
+    sim.session.reply = () => new Promise((resolve) => (answer = resolve));
+    const asked = sim.ask('configureUpdates', { channel: 'beta' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((await sim.send('DELETE', sim.path, { token: sim.linh.access })).status).toBe(204);
+    answer({ update: { ...UPDATE, channel: 'beta' } });
+    const gone = await asked;
+    expect(gone.status).toBe(404);
+    expect(gone.body.type).toBe('about:blank');
+  });
+
   test('check the person, the body, the role and the device, in that order, before the device', async () => {
     const sim = await withRobot();
     sim.hello();

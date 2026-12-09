@@ -226,9 +226,10 @@ const REFUSALS = ['update_unavailable', 'update_in_progress', 'unknown_channel']
 
 /**
  * Relay `request` to the device, which `device_not_connected` refuses if its control channel
- * is closed, and wait for its answer, `device_answer_timeout` at most: `504` past it. Its
- * answer sets its `update` whenever it comes, as every `device.changed` does; a refusal is the
- * app's problem of that code, and `not_supported` is `device_unsupported`.
+ * is closed, and wait for its answer, `device_answer_timeout` at most: `504` past it, also when
+ * the device's connection is lost meanwhile (the app API 1.13, Updating a device: The cloud's
+ * wait). Its answer sets its `update` whenever it comes, as every `device.changed` does; a
+ * refusal is the app's problem of that code, and `not_supported` is `device_unsupported`.
  */
 export async function relay(context: Context, device: Device, request: UpdateRequest) {
   if (!takesRequests(device)) {
