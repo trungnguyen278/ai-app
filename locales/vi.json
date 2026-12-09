@@ -177,6 +177,7 @@
   "devices.update.refused.update_in_progress": "{$name} đã bắt đầu cài đặt, và việc cài đặt không thể dừng lại lúc này.",
   "devices.update.refused.unknown_channel": "{$name} không theo kênh đó. Trang đang hiện các kênh mà thiết bị theo.",
   "devices.update.refused.timeout": "{$name} chưa trả lời kịp. Trang đang hiện những gì thiết bị báo lúc này.",
+  "devices.update.refused.unanswered": "Không nhận được câu trả lời của {$name}. Trang đang hiện những gì thiết bị báo lúc này.",
   "setup.title": "Thêm thiết bị",
   "setup.not_allowed": "Chỉ chủ nhà và quản trị viên mới thêm được thiết bị.",
   "setup.intro.title": "Thêm thiết bị vào {$home}",

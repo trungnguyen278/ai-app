@@ -3,13 +3,7 @@ import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { mayManage } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
-import {
-  failureMessage,
-  Refused,
-  Unavailable,
-  Unreachable,
-  type ProblemCode,
-} from '@/src/shared/cloud';
+import { failureMessage, Refused, Unavailable, type ProblemCode } from '@/src/shared/cloud';
 import {
   Button,
   ChoiceList,
@@ -24,7 +18,7 @@ import {
 import type { App } from '@/src/shared/protocols';
 
 import { kindOf } from '../domain/kinds';
-import type { Outcome } from '../domain/later';
+import { unknownOutcome, type Outcome } from '../domain/later';
 import {
   channelName,
   channelsOf,
@@ -42,16 +36,6 @@ import {
 import { useUpdateRequest, type UpdateRequest } from '../services/devices';
 
 type Translate = ReturnType<typeof useText>;
-
-/**
- * Whether no answer of the device's reached the page: the cloud answered with a `5xx`, `504`
- * when the device did not answer in time, or no answer came at all. The request may have reached
- * the device, or may still, so its outcome is unknown (the app API 1.13, Updating a device: What
- * the answer says of the outcome). Any `4xx` says that nothing reached it.
- */
-function unanswered(error: Error): boolean {
-  return error instanceof Unavailable || error instanceof Unreachable;
-}
 
 /** Whether the device did not answer within the cloud's wait (the app API, Updating a device). */
 function late(error: Error): boolean {
@@ -129,7 +113,7 @@ export function Updates({
       },
       onError: (error) => {
         haptic('error');
-        if (!unanswered(error)) return;
+        if (!unknownOutcome(error)) return;
         const channel = asked.action === 'configure' ? asked.changes.channel : undefined;
         onLater?.({ kind: 'unanswered', channel });
       },
@@ -412,7 +396,10 @@ function refusal(text: Translate, error: Error, name: string): string {
     if (code !== undefined) return text(`devices.update.refused.${code}`, { name });
     if (error.is('role_required')) return text('devices.device.not_allowed');
   }
+  // Whatever came instead of the device's answer, the page follows the device, and says so: not
+  // to try again, as after a request that changed nothing.
   if (late(error)) return text('devices.update.refused.timeout', { name });
+  if (unknownOutcome(error)) return text('devices.update.refused.unanswered', { name });
   return text(failureMessage(error));
 }
 

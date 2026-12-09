@@ -17,6 +17,7 @@ import {
   type UpdateRequest,
 } from '@/src/shared/cloud';
 import { devicesOf } from '@/src/devices/domain/keys';
+import { problem } from '@/src/shared/cloud/adapters/simulated/wire';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
@@ -129,6 +130,10 @@ function counting(bi: Bi, instead?: (request: CloudRequest) => CloudResponse | u
 /** The cloud's answer when the device did not answer in time. */
 const GATEWAY: CloudResponse = { status: 504, headers: {}, body: new Uint8Array() };
 const TIMEOUT = 'Bi did not answer in time. The page shows what it reports now.';
+/** What the page says when something else came instead of the device's answer. */
+const LOST = 'The answer from Bi did not come through. The page shows what it reports now.';
+/** What the page says of a failure that it has no words of its own for. */
+const FAILED = 'That did not work. Try again.';
 
 /**
  * Linh's way to the cloud, which counts her page's reads, and on which her update requests get
@@ -676,18 +681,40 @@ describe('the requests', () => {
     expect(await screen.findByText(CHECKING, UNMARKED)).toBeOnTheScreen();
   });
 
-  test.each([
-    ['a refusal', 'This update is no longer offered. The page shows what Bi reports now.'],
+  // Each row has the cloud's answer to the install, if not the simulated cloud's: Jest's `each`
+  // takes a test whose parameters outnumber its row's values for one that calls `done`.
+  test.each<[string, string, CloudResponse | undefined]>([
+    [
+      'a refusal',
+      'This update is no longer offered. The page shows what Bi reports now.',
+      undefined,
+    ],
     // Any other 4xx: the request did not reach the device (the app API 1.13).
-    ['a device gone offline since the page read it', 'Bi is offline, so it cannot take this now.'],
+    [
+      'a device gone offline since the page read it',
+      'Bi is offline, so it cannot take this now.',
+      undefined,
+    ],
+    // But a 404: the device left the home before the cloud read it back, whose reads answer 404.
+    ['a device gone from the home meanwhile', FAILED, problem(404, 'gone').response],
+    // An answer that the app cannot read says what its status says.
+    [
+      'a 4xx that the app cannot read',
+      FAILED,
+      { status: 409, headers: {}, body: new Uint8Array() },
+    ],
   ])(
     '%s: said, the device read once, and not followed',
-    async (why, said) => {
+    async (why, said, instead) => {
       const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } });
       bi.session.reply = async () => ({ error: 'update_unavailable' });
-      const { reads, transport } = counting(bi);
+      const { reads, transport } = counting(bi, (request) =>
+        request.target.endsWith(':installUpdate') ? instead : undefined,
+      );
       await look(bi, 'linh', transport);
-      if (why !== 'a refusal') bi.cloud.disconnectDevice(bi.robot.key);
+      if (why === 'a device gone offline since the page read it') {
+        bi.cloud.disconnectDevice(bi.robot.key);
+      }
       const before = reads.count;
       await fireEvent.press(screen.getByRole('button', INSTALL));
       expect(await screen.findByText(said, UNMARKED)).toBeOnTheScreen();
@@ -792,14 +819,10 @@ describe('the requests', () => {
   });
 
   test.each([
-    [
-      'no answer at all',
-      'none',
-      'The cloud cannot be reached. Check your connection, then try again.',
-    ],
-    ['a 500', 500, CANNOT_SERVE],
-    ['a 502', 502, CANNOT_SERVE],
-    ['a 503', 503, CANNOT_SERVE],
+    ['no answer at all', 'none', LOST],
+    ['a 500', 500, LOST],
+    ['a 502', 502, LOST],
+    ['a 503', 503, LOST],
     ['a 504', 504, TIMEOUT],
   ] as const)(
     'a channel change whose answer is lost, %s: said, and the page follows the device to what its new channel offers',
@@ -823,6 +846,8 @@ describe('the requests', () => {
       await advance(2 * POLL);
       expect(reads.count).toBeGreaterThan(answered);
       expect(screen.getByText('Version 0.9.0-beta.1 is available.', UNMARKED)).toBeOnTheScreen();
+      // What the page says beside it still holds: it shows what the device reports.
+      expect(screen.getByText(said, UNMARKED)).toBeOnTheScreen();
     },
   );
 
