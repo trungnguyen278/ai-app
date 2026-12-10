@@ -5,6 +5,7 @@
 import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { createRef } from 'react';
 import { AppState, Linking, type AppStateStatus } from 'react-native';
 
 import { MemorySecrets } from '@/src/account';
@@ -16,10 +17,11 @@ import type { App } from '@/src/shared/protocols';
 import { newQueryClient } from '@/src/shared/queries';
 import type { DeviceServer } from '@/src/setup';
 import { groupCode, RadioProvider, SetupScreen } from '@/src/setup';
+import { Added } from '@/src/setup/screens/done';
 
 import { Account, signedIn } from '../account/render';
 import { camera, resetCamera } from '../mocks/camera';
-import { renderScreen } from '../render';
+import { Later, OnCommit, outsideAct, renderScreen, type Opening } from '../render';
 import {
   CANNOT_SERVE,
   failing,
@@ -29,6 +31,7 @@ import {
   sentBefore,
   untried,
 } from '../shared/cloud/failing';
+import { Robot } from '../shared/cloud/robot';
 import { HOME, qrOf, scan, world } from './world';
 
 jest.mock('expo-camera', () => jest.requireActual('../mocks/camera'));
@@ -1073,4 +1076,60 @@ describe('"Ready", from reads since the device was added', () => {
     expect(screen.getByText(WAITING, UNMARKED)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Open its page' })).toBeOnTheScreen();
   });
+});
+
+describe('"Added", opened as a link opens a page', () => {
+  test.each([
+    ['over the list read a minute ago', true],
+    ['over no list yet', false],
+  ])(
+    'a read sent before the device was added, heard before "Added" drops it, %s: never missing',
+    async (_, cached) => {
+      const linh = await signedIn('Linh');
+      const made = await linh.api.createHome(HOME);
+      const home = (await linh.api.homes()).homes.find((each) => each.id === made.id);
+      if (home === undefined) throw new Error('the home made is not among the homes');
+      const cloud = sentBefore(linh.cloud);
+      const queries = untried();
+      const key = devicesOf(made.id);
+      if (cached) queries.setQueryData(key, [], { updatedAt: Date.now() - 60_000 });
+      const opening = createRef<Opening>();
+      await renderScreen(
+        <Account transport={cloud.transport} secrets={linh.secrets} queries={queries}>
+          <Later under={<Devices homeId={made.id} />} ref={opening} />
+        </Account>,
+      );
+      await waitFor(() => expect(cloud.kept()).toBe(1));
+      // The cloud registers the device while that read is under way.
+      const robot = new Robot('4a4ce4bd-2853-43d8-98dc-000000000001');
+      const { challenge, server } = await linh.api.createDeviceChallenge(made.id);
+      const registration = robot.register(challenge, server);
+      const { device } = await linh.api.registerDevice(made.id, { registration, name: 'Robot' });
+      // That read is heard as React commits "Added", before its effects, which a page opened as a
+      // link opens it runs in a later task.
+      const heard: { status?: string } = {};
+      const hear = () => {
+        heard.status ??= queries.getQueryState(key)?.fetchStatus;
+        cloud.hearFirst();
+      };
+      await outsideAct(async () => {
+        opening.current?.open(
+          <>
+            <Added home={home} device={device} added />
+            <OnCommit run={hear} />
+          </>,
+        );
+        // "Added" has read of its own, and heard of the cache: TanStack Query tells it in a timer.
+        await waitFor(() => expect(cloud.state.sent).toBeGreaterThan(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(heard.status).toBe('fetching');
+      // "Ready", while the read that "Added" sent is under way.
+      await fireEvent.press(screen.getByRole('button', CONTINUE));
+      expect(screen.queryByRole('alert', MISSING)).toBeNull();
+      await cloud.deliver();
+      expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+      expect(screen.queryByRole('alert', MISSING)).toBeNull();
+    },
+  );
 });

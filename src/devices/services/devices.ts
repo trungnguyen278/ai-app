@@ -55,7 +55,7 @@ export interface Rename {
 /**
  * `device` as the cloud answered, in place of the one that a list of the home's devices holds.
  * A list without it, read before it was added, is left to the read that follows: written, it
- * would pass for a read since, which says that the device is gone (`useReadSince`), and
+ * would pass for a read since, which says that the device is gone (`useReadSinceOpened`), and
  * TanStack Query writes nothing for an `undefined` (@tanstack/query-core 5.105.3,
  * `setQueryData`).
  */

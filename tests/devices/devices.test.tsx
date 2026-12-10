@@ -11,12 +11,13 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { DeviceScreen, devicesOf, HomeDevices, useDevices } from '@/src/devices';
 import { HomeScreen, PersonScreen } from '@/src/homes';
+import { HOMES } from '@/src/homes/domain/keys';
 import type { CloudRequest, CloudResponse, DeviceHello, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
-import { Later, renderScreen, type Opening } from '../render';
+import { Later, OnCommit, outsideAct, renderScreen, type Opening } from '../render';
 import {
   CANNOT_SERVE,
   failing,
@@ -323,29 +324,78 @@ describe('what the page says of the device', () => {
     expect(screen.getByText('This device is no longer in the home.')).toBeOnTheScreen();
   });
 
-  test('opened while a read sent before the device was added is under way: read again, not gone', async () => {
-    const at = await household();
-    const cloud = sentBefore(at.cloud);
-    const queries = untried();
-    // The home's devices as read a minute ago, which the home's page under it reads again.
-    queries.setQueryData(devicesOf(at.home.id), [], { updatedAt: Date.now() - 60_000 });
-    const opening = createRef<Opening>();
-    await renderScreen(
-      <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
-        <Later under={<Devices homeId={at.home.id} />} ref={opening} />
-      </Account>,
-    );
-    await waitFor(() => expect(cloud.kept()).toBe(1));
-    // Bi is added on another phone, and its page opened, while that read is under way.
-    const bi = await at.add('Bi');
-    await act(async () =>
-      opening.current?.open(<DeviceScreen homeId={at.home.id} deviceId={bi.id} />),
-    );
-    expect(await screen.findByLabelText('Loading this device')).toBeOnTheScreen();
-    await cloud.deliver();
-    expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
-    expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
-    expect(cloud.state.sent).toBe(2);
+  describe.each([
+    ['over the list read a minute ago', true],
+    ['over no list yet', false],
+  ])('%s', (_, cached) => {
+    test('opened while a read sent before the device was added is under way: read again, not gone', async () => {
+      const at = await household();
+      const cloud = sentBefore(at.cloud);
+      const queries = untried();
+      // The home's devices as read a minute ago, or none yet: the home's page under it reads them.
+      if (cached) {
+        queries.setQueryData(devicesOf(at.home.id), [], { updatedAt: Date.now() - 60_000 });
+      }
+      const opening = createRef<Opening>();
+      await renderScreen(
+        <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
+          <Later under={<Devices homeId={at.home.id} />} ref={opening} />
+        </Account>,
+      );
+      await waitFor(() => expect(cloud.kept()).toBe(1));
+      // Bi is added on another phone, and its page opened, while that read is under way.
+      const bi = await at.add('Bi');
+      await act(async () =>
+        opening.current?.open(<DeviceScreen homeId={at.home.id} deviceId={bi.id} />),
+      );
+      expect(await screen.findByLabelText('Loading this device')).toBeOnTheScreen();
+      await cloud.deliver();
+      expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
+      expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
+      expect(cloud.state.sent).toBe(2);
+    });
+
+    test('opened as a link opens it, that read heard before the page drops it: read again, not gone', async () => {
+      const at = await household();
+      const cloud = sentBefore(at.cloud);
+      const queries = untried();
+      const key = devicesOf(at.home.id);
+      if (cached) queries.setQueryData(key, [], { updatedAt: Date.now() - 60_000 });
+      // The homes are known, so the device's own page, not its home's skeleton, is what commits.
+      queries.setQueryData(HOMES, (await at.api.homes()).homes);
+      const opening = createRef<Opening>();
+      await renderScreen(
+        <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
+          <Later under={<Devices homeId={at.home.id} />} ref={opening} />
+        </Account>,
+      );
+      await waitFor(() => expect(cloud.kept()).toBe(1));
+      const bi = await at.add('Bi');
+      // The read sent before Bi was added is heard as React commits Bi's page, before the page's
+      // effects, which a page opened as a link opens it runs in a later task.
+      const heard: { status?: string } = {};
+      const hear = () => {
+        heard.status ??= queries.getQueryState(key)?.fetchStatus;
+        cloud.hearFirst();
+      };
+      await outsideAct(async () => {
+        opening.current?.open(
+          <>
+            <DeviceScreen homeId={at.home.id} deviceId={bi.id} />
+            <OnCommit run={hear} />
+          </>,
+        );
+        // The page has read of its own, and heard of the cache: TanStack Query tells it in a timer.
+        await waitFor(() => expect(cloud.state.sent).toBeGreaterThan(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(heard.status).toBe('fetching');
+      expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
+      expect(screen.getByLabelText('Loading this device')).toBeOnTheScreen();
+      await cloud.deliver();
+      expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
+      expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
+    });
   });
 
   test('given another device as it stays open, over a read sent before it was added: read again', async () => {

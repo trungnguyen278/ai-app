@@ -99,7 +99,9 @@ export function sentBefore(
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   };
-  return { deliver, kept: () => waiting.length, state, transport };
+  /** Lets the oldest read kept be heard, as it comes, outside `act`. */
+  const hearFirst = () => waiting.shift()?.();
+  return { deliver, hearFirst, kept: () => waiting.length, state, transport };
 }
 /** A cache that tries no read again and holds nothing fresh: each read that fails shows at once. */
 export function untried(): QueryClient {
