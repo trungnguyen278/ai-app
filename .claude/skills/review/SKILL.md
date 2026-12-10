@@ -136,6 +136,7 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 - English everywhere; SPDX header on new source files; no personal or machine-specific values; no product name.
 - Docs travel with the change: the README, ADRs (`Proposed` unless explicitly agreed), the dev log.
 - `<type>(<scope>): <summary>`, one commit per pull request, `<type>/<short-description>` branch.
+- Each CI job sets `timeout-minutes`, with how it was chosen: twice its slowest passing job of the latest runs (`gh api repos/<owner>/<repo>/actions/runs/<id>/jobs`), rounded up to ten minutes. Without one, a test that hangs holds the job for GitHub's default of 6 hours. A change that makes a job slower measures it again.
 
 ## 4. Confirm, then fix
 

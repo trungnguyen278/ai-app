@@ -16,6 +16,10 @@ jobs:
   check:
     name: Types, lint, boundaries and tests
     runs-on: ubuntu-latest
+    # A hung step fails here, not at GitHub's 6-hour default. The slowest of the 37 passing jobs
+    # of the 40 latest runs (2026-11-23 to 2026-12-10) took 3.6 min; 10 min is twice that,
+    # rounded up to ten. A change that makes the job slower measures it again.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,6 +39,10 @@ jobs:
   android:
     name: Android build
     runs-on: ubuntu-latest
+    # A hung step fails here, not at GitHub's 6-hour default. The slowest of the 34 passing jobs
+    # of the 40 latest runs (2026-11-23 to 2026-12-10) took 29.4 min; 60 min is twice that,
+    # rounded up to ten. A change that makes the job slower measures it again.
+    timeout-minutes: 60
     env:
       AI_APP_ENVIRONMENT: production
     steps:
@@ -59,6 +67,10 @@ jobs:
   ios:
     name: iOS simulator build
     runs-on: macos-26 # Xcode 26.6 by default; SDK 58 needs 26.4 or later
+    # A hung step fails here, not at GitHub's 6-hour default. The slowest of the 33 passing jobs
+    # of the 40 latest runs (2026-11-23 to 2026-12-10) took 32.7 min; 70 min is twice that,
+    # rounded up to ten. A change that makes the job slower measures it again.
+    timeout-minutes: 70
     env:
       AI_APP_ENVIRONMENT: production
     steps:
