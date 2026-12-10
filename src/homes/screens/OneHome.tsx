@@ -8,7 +8,7 @@ import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/s
 import type { App } from '@/src/shared/protocols';
 import { Outdated, useReadSinceOpened } from '@/src/shared/queries';
 
-import { HOMES_READ } from '../domain/keys';
+import { HOMES, HOMES_READ } from '../domain/keys';
 import { useHomes } from '../services/homes';
 
 /**
@@ -29,6 +29,7 @@ export function OneHome({
     homes,
     homeId,
     homes.data !== undefined && home === undefined,
+    HOMES,
   );
   // A list without the home says that the person is not in it only once read since the page
   // opened: until then, the page's shape, as while the first read is under way.

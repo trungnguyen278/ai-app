@@ -68,6 +68,39 @@ export function failing(cloud: Transport) {
   return { down, held, reads, release, transport };
 }
 
+/**
+ * `cloud`, whose reads named `read`, a home's devices unless told, are answered as the cloud was
+ * when each was sent, and heard only on `deliver` while `keeping`: a read under way that began
+ * before a change, such as a device added, a person joined or a device coming online. `kept`
+ * counts those not heard yet.
+ */
+export function sentBefore(
+  cloud: Transport,
+  { read = 'devices', keeping = true }: { read?: Read; keeping?: boolean } = {},
+) {
+  const waiting: (() => void)[] = [];
+  const state = { keeping, sent: 0 };
+  const transport: Transport = {
+    send: (request) => {
+      if (request.method !== 'GET' || !READS[read].test(request.target.split('?')[0])) {
+        return cloud.send(request);
+      }
+      state.sent += 1;
+      const answer = cloud.send(request);
+      if (!state.keeping) return answer;
+      return new Promise((resolve) => waiting.push(() => resolve(answer)));
+    },
+  };
+  /** Keeps no read any more, and lets those kept be heard. Real timers only. */
+  const deliver = async () => {
+    state.keeping = false;
+    await act(async () => {
+      for (const go of waiting.splice(0)) go();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  return { deliver, kept: () => waiting.length, state, transport };
+}
 /** A cache that tries no read again and holds nothing fresh: each read that fails shows at once. */
 export function untried(): QueryClient {
   return newQueryClient({ retries: 0, stale_time: 0 });

@@ -46,6 +46,7 @@ function Person({ home, memberId }: { home: App.Home; memberId: string }) {
     members,
     `${home.id} ${memberId}`,
     members.data !== undefined && member === undefined,
+    membersOf(home.id),
   );
   // A list without the person says that they are gone only once read since the page opened:
   // until then, the page's shape, as while the first read is under way.

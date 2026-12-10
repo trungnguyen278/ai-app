@@ -141,11 +141,11 @@ function Name({
  * Waiting for the device to reach the cloud, then "Ready", and its page (ADR-0013, decision 7).
  * The home's devices are read again until it is online. What the page says of the device comes
  * only from a read that ended since set-up added it (`sinceAdded`): that it is online, or no
- * longer in the home; and that it is late, with what to check, only once a read that ended after
- * the setting `online_timeout` shows it offline. Until such a read, the device is not to blame: a
- * read that failed says why in place, with Try again, whether the cache held nothing or a list
- * read before, which the home's page leaves; and a read that waits, as for a phone offline, or
- * keeps failing, blames no one.
+ * longer in the home; and that it is late, with what to check, only once a read sent after the
+ * setting `online_timeout` passed shows it offline. Until such a read, the device is not to
+ * blame: a read that failed says why in place, with Try again, whether the cache held nothing or
+ * a list read before, which the home's page leaves; and a read that waits, as for a phone
+ * offline, or keeps failing, blames no one.
  */
 function Ready({
   home,
@@ -175,16 +175,26 @@ function Ready({
   // read succeeds.
   const unread =
     useLoadingError(devices) ?? (sinceAdded ? undefined : (devices.error ?? undefined));
-  const [passed, setPassed] = useState(false);
+  const queries = useQueryClient();
+  // Late once a read sent after the deadline shows the device offline: a read paused, or failing,
+  // since then tells nothing of it. At the deadline, a read under way was sent before it, as the
+  // device was then: it is dropped, the list's last read marked as the cache holds it, and the
+  // devices read again, as for the device added. Any read that ends since the mark was sent after
+  // the deadline, however soon it ends, even before the page renders the mark.
+  const [deadline, setDeadline] = useState<{ read: number }>();
   useEffect(() => {
     if (online) return;
-    const timer = setTimeout(() => setPassed(true), online_timeout * 1000);
+    const timer = setTimeout(() => {
+      const queryKey = devicesOf(home.id);
+      void queries.cancelQueries({ queryKey }).then(() => {
+        setDeadline({ read: queries.getQueryState(queryKey)?.dataUpdatedAt ?? 0 });
+        return queries.invalidateQueries({ queryKey });
+      });
+    }, online_timeout * 1000);
     return () => clearTimeout(timer);
-  }, [online, online_timeout]);
-  // Late once a read that ended after the deadline shows the device offline: a read paused, or
-  // failing, since then tells nothing of it.
-  const readAfter = useReadSince(devices, passed);
-  const late = passed && readAfter && listed !== undefined && !online;
+  }, [online, online_timeout, queries, home.id]);
+  const readAfter = deadline !== undefined && devices.dataUpdatedAt !== deadline.read;
+  const late = readAfter && listed !== undefined && !online;
   useEffect(() => {
     if (online) haptic('success');
   }, [online]);

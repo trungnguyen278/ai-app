@@ -26,7 +26,7 @@ import {
 import type { App } from '@/src/shared/protocols';
 import { Outdated, useLoadingError, useReadSinceOpened } from '@/src/shared/queries';
 
-import { homeReads } from '../domain/keys';
+import { HOMES, homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
 import { mayManage } from '../domain/permissions';
 import { useHomes, useInvitations, useMembers, useRevokeInvitation } from '../services/homes';
@@ -50,7 +50,7 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
   // keeps. A list without any home says that the person has none. Until such a read, a list
   // from before says neither: the screen's shape, as while the first read is under way.
   const lacks = homes.data !== undefined && named === undefined;
-  const readSince = useReadSinceOpened(homes, homeId, lacks);
+  const readSince = useReadSinceOpened(homes, homeId, lacks, HOMES);
   if (homes.isPending || (lacks && !readSince && !homes.isError)) {
     return (
       <Screen style={styles.view}>
