@@ -14,6 +14,7 @@ import {
 } from '@/src/homes';
 import { HOMES } from '@/src/homes/domain/keys';
 import { runtimeSettings } from '@/src/shared/config';
+import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn } from '../account/render';
 import { renderScreen } from '../render';
@@ -269,8 +270,13 @@ describe('a read that fails', () => {
     const queries = untried();
     const homes = (await at.api.homes()).homes.filter((home) => home.id !== at.home.id);
     queries.setQueryData(HOMES, homes, { updatedAt: Date.now() - 60_000 });
-    at.down.add('homes');
+    at.held.add('homes');
     await look(at, <HomeScreen homeId={at.home.id} />, queries);
+    // While the first read is under way, the list from before tells nothing of this home.
+    expect(await screen.findByLabelText('Loading your homes')).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Nhà quê' })).toBeNull();
+    at.down.add('homes');
+    await at.release();
     // The error page's alert: the notice above the page that the old list showed has the same
     // words, from the cache, a moment before the page hears of the failure.
     expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
@@ -297,8 +303,12 @@ describe('a read that fails', () => {
       (each) => each.display_name === 'Linh',
     );
     await an.api.removeMember(ans.id, linh!.id);
+    const before = at.reads('homes');
     await readAgain(queries);
     expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+    // That read was since the page opened: it needs no other.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(at.reads('homes')).toBe(before + 1);
     at.down.add('homes');
     await readAgain(queries);
     expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
@@ -311,12 +321,29 @@ describe('a read that fails', () => {
     // No homes as read a minute ago, before Linh made hers.
     const queries = untried();
     queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
-    at.down.add('homes');
+    at.held.add('homes');
     await look(at, <HomeScreen />, queries);
+    // While the first read is under way, the list from before tells nothing of Linh's homes.
+    expect(await screen.findByLabelText('Loading your homes')).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Welcome' })).toBeNull();
+    at.down.add('homes');
+    await at.release();
     expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.queryByRole('header', { name: 'Welcome' })).toBeNull();
     at.down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+  });
+
+  test('over a fresh list without the home: read again at once', async () => {
+    const at = await linhsHome();
+    await at.api.createHome({ ...HOME, name: 'Nhà quê' });
+    // Read a moment ago, before Linh made the home the screen is about: fresh, which TanStack
+    // Query does not read again as a screen opens.
+    const queries = newQueryClient(runtimeSettings().queries);
+    const homes = (await at.api.homes()).homes.filter((home) => home.id !== at.home.id);
+    queries.setQueryData(HOMES, homes);
+    await look(at, <HomeScreen homeId={at.home.id} />, queries);
     expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
   });
 

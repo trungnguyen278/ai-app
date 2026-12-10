@@ -6,7 +6,7 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useReadSince } from '@/src/shared/queries';
+import { Outdated, useReadSinceOpened } from '@/src/shared/queries';
 
 import { HOMES_READ } from '../domain/keys';
 import { useHomes } from '../services/homes';
@@ -24,8 +24,15 @@ export function OneHome({
 }) {
   const text = useText();
   const homes = useHomes();
-  const readSince = useReadSince(homes, homeId);
-  if (homes.isPending) {
+  const home = homes.data?.find((each) => each.id === homeId);
+  const readSince = useReadSinceOpened(
+    homes,
+    homeId,
+    homes.data !== undefined && home === undefined,
+  );
+  // A list without the home says that the person is not in it only once read since the page
+  // opened: until then, the page's shape, as while the first read is under way.
+  if (homes.isPending || (home === undefined && !readSince && !homes.isError)) {
     return (
       <Screen style={styles.page}>
         <View accessibilityLabel={text('homes.loading')} style={styles.page}>
@@ -35,7 +42,6 @@ export function OneHome({
       </Screen>
     );
   }
-  const home = homes.data?.find((each) => each.id === homeId);
   // A read that fails once the home is known keeps the page, which a later read brings up to
   // date: a screen in use, such as a device's set-up, is not lost to one failure. One that fails
   // over a list read before the home was in it, such as one just joined, shows why: a failed

@@ -563,12 +563,17 @@ describe('a read that fails', () => {
     const people = (await at.api.members(at.home.id)).members.filter((each) => each.id !== ba);
     queries.setQueryData(membersOf(at.home.id), people, { updatedAt: Date.now() - 60_000 });
     const { down, held, release, transport } = failing(at.cloud);
-    down.add('members');
+    held.add('members');
     await renderScreen(
       <Account transport={transport} secrets={at.sessions.linh} queries={queries}>
         <PersonScreen homeId={at.home.id} memberId={ba} />
       </Account>,
     );
+    // While the first read is under way, the list from before tells nothing of Bà.
+    expect(await screen.findByLabelText('Loading this person')).toBeOnTheScreen();
+    expect(screen.queryByText('This person is no longer in the home.')).toBeNull();
+    down.add('members');
+    await release();
     expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.queryByText('This person is no longer in the home.')).toBeNull();
     down.clear();
@@ -586,12 +591,17 @@ describe('a read that fails', () => {
     const queries = untried();
     queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
     const { down, held, release, transport } = failing(at.cloud);
-    down.add('homes');
+    held.add('homes');
     await renderScreen(
       <Account transport={transport} secrets={at.sessions.minh} queries={queries}>
         <PersonScreen homeId={at.home.id} memberId={await at.member('Minh')} />
       </Account>,
     );
+    // While the first read is under way, the homes from before tell nothing of Linh's.
+    expect(await screen.findByLabelText('Loading your homes')).toBeOnTheScreen();
+    expect(screen.queryByText('You are not in this home.')).toBeNull();
+    down.add('homes');
+    await release();
     // The error page's alert: the notice above the page that the old list showed has the same
     // words, from the cache, a moment before the page hears of the failure.
     expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
@@ -602,6 +612,50 @@ describe('a read that fails', () => {
     // The page says that it reads them again.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeBusy());
     await release();
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Minh');
+  });
+
+  test('over homes read before the person joined the home: once read, the person', async () => {
+    const at = await household();
+    const queries = untried();
+    queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
+    const { held, reads, release, transport } = failing(at.cloud);
+    held.add('homes');
+    await renderScreen(
+      <Account transport={transport} secrets={at.sessions.minh} queries={queries}>
+        <PersonScreen homeId={at.home.id} memberId={await at.member('Minh')} />
+      </Account>,
+    );
+    expect(await screen.findByLabelText('Loading your homes')).toBeOnTheScreen();
+    expect(screen.queryByText('You are not in this home.')).toBeNull();
+    await release();
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Minh');
+    // The page asked for the read that was under way already, not for another.
+    expect(reads('homes')).toBe(1);
+  });
+
+  test('over fresh lists without the home or the person: both read again at once', async () => {
+    const at = await household();
+    const ba = await at.member('Bà');
+    // Read a moment ago, before Bà's profile was added, and before Minh joined: fresh lists,
+    // which TanStack Query does not read again as a page opens.
+    const people = (await at.api.members(at.home.id)).members.filter((each) => each.id !== ba);
+    const linhs = newQueryClient(runtimeSettings().queries);
+    linhs.setQueryData(membersOf(at.home.id), people);
+    await renderScreen(
+      <Account transport={at.cloud} secrets={at.sessions.linh} queries={linhs}>
+        <PersonScreen homeId={at.home.id} memberId={ba} />
+      </Account>,
+    );
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');
+    screen.unmount();
+    const minhs = newQueryClient(runtimeSettings().queries);
+    minhs.setQueryData(HOMES, []);
+    await renderScreen(
+      <Account transport={at.cloud} secrets={at.sessions.minh} queries={minhs}>
+        <PersonScreen homeId={at.home.id} memberId={await at.member('Minh')} />
+      </Account>,
+    );
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Minh');
   });
 });

@@ -24,7 +24,7 @@ import {
   VIEW_BLEND,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useLoadingError, useReadSince } from '@/src/shared/queries';
+import { Outdated, useLoadingError, useReadSinceOpened } from '@/src/shared/queries';
 
 import { homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
@@ -42,11 +42,16 @@ export type HomeSection = (home: App.Home) => ReactNode;
 export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: HomeSection }) {
   const text = useText();
   const homes = useHomes();
+  // The home the screen is about: the one named, or the person's first.
+  const named =
+    homeId === undefined ? homes.data?.[0] : homes.data?.find((each) => each.id === homeId);
   // A list read since the screen began to show the home the route names, which lacks it, says
   // that the person left it: the screen shows their first home, which a read that fails later
-  // keeps.
-  const readSince = useReadSince(homes, homeId);
-  if (homes.isPending) {
+  // keeps. A list without any home says that the person has none. Until such a read, a list
+  // from before says neither: the screen's shape, as while the first read is under way.
+  const lacks = homes.data !== undefined && named === undefined;
+  const readSince = useReadSinceOpened(homes, homeId, lacks);
+  if (homes.isPending || (lacks && !readSince && !homes.isError)) {
     return (
       <Screen style={styles.view}>
         <View accessibilityLabel={text('homes.loading')} style={styles.heading}>
@@ -56,9 +61,6 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
       </Screen>
     );
   }
-  // The home the screen is about: the one named, or the person's first.
-  const named =
-    homeId === undefined ? homes.data?.[0] : homes.data?.find((each) => each.id === homeId);
   // The error page is for a screen with nothing to show: no read yet, or a list read before the
   // home was in it, such as one just joined, which a failed read cannot tell from no home. A read
   // that fails once the home is known keeps the screen, which says above it that it may be out

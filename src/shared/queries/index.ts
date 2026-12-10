@@ -58,4 +58,4 @@ export function followTheApp(): () => void {
 
 export { useLoadingError } from './loadingError';
 export { Outdated } from './Outdated';
-export { useReadSince } from './readSince';
+export { useReadSince, useReadSinceOpened } from './readSince';
