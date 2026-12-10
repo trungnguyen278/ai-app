@@ -1,28 +1,31 @@
 // SPDX-License-Identifier: MIT
 import { useState } from 'react';
 
+/** A moment a screen marks by a value that changes as it comes, such as the subject it shows. */
+export type Moment = string | number | boolean | undefined;
+
 /**
- * Whether `read` has succeeded since the screen began to show `subject`, such as a home, or a
- * person of one. A list read since then says what is there now: where it lacks the subject, the
- * page that it made the screen show instead, that the person left the home or the person is gone,
- * stays when a later read fails. Before such a read, a failure cannot tell a subject gone from one
- * that a list read before it lacked, such as a home just joined, and the screen says why.
+ * Whether `read` has ended since `moment` took its present value: since a page began to show a
+ * home, or a person of one, or since set-up added a device, or since a deadline passed. A screen
+ * says what is there now, that a subject is gone, or a device late, only from such a read: a list
+ * that the cache held from before, a read that waits while the phone is offline, and one that
+ * keeps failing say nothing of now. Where such a read lacks the subject, the page that it made
+ * the screen show instead, that the person left the home or the person is gone, stays when a
+ * later read fails.
  *
  * A read that succeeds, or a change written to the cache, changes TanStack Query's
- * `dataUpdatedAt`, which a failed read leaves (@tanstack/query-core 5.105.3, `successState`);
- * `isFetchedAfterMount` counts failed reads too. Any change counts, not only a later time, so
- * that a phone's clock set back between the two reads still tells. The state follows `subject`
- * as the screen renders, as React adjusts state that follows a prop (react.dev, You Might Not
- * Need an Effect, "Adjusting some state when a prop changes").
+ * `dataUpdatedAt`, which a failed read, or one paused, leaves (@tanstack/query-core 5.105.3,
+ * `successState`); `isFetchedAfterMount` counts failed reads too. A change is written to the
+ * cache only as the cloud answered it, of what it changed: a home joined or left, a person
+ * changed, and a device's only into a list that holds the device, since a list from before lacks
+ * one just added. Any change counts, not only a later time, so that a phone's clock set back
+ * between the two reads still tells. The state follows `moment` as the screen renders, as React
+ * adjusts state that follows a prop (react.dev, You Might Not Need an Effect, "Adjusting some
+ * state when a prop changes"), and renders again at once with it, before anything of the render
+ * that marked it shows.
  */
-export function useReadSinceShown(
-  read: { dataUpdatedAt: number },
-  subject: string | undefined,
-): boolean {
-  const [shown, setShown] = useState({ subject, at: read.dataUpdatedAt });
-  if (shown.subject !== subject) {
-    setShown({ subject, at: read.dataUpdatedAt });
-    return false;
-  }
-  return read.dataUpdatedAt !== shown.at;
+export function useReadSince(read: { dataUpdatedAt: number }, moment: Moment): boolean {
+  const [marked, mark] = useState({ moment, at: read.dataUpdatedAt });
+  if (marked.moment !== moment) mark({ moment, at: read.dataUpdatedAt });
+  return read.dataUpdatedAt !== marked.at;
 }

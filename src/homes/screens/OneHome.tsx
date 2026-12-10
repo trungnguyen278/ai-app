@@ -6,7 +6,7 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useReadSinceShown } from '@/src/shared/queries';
+import { Outdated, useReadSince } from '@/src/shared/queries';
 
 import { HOMES_READ } from '../domain/keys';
 import { useHomes } from '../services/homes';
@@ -24,7 +24,7 @@ export function OneHome({
 }) {
   const text = useText();
   const homes = useHomes();
-  const readSince = useReadSinceShown(homes, homeId);
+  const readSince = useReadSince(homes, homeId);
   if (homes.isPending) {
     return (
       <Screen style={styles.page}>

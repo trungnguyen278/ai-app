@@ -23,10 +23,12 @@ export type Outcome = { kind: 'channel' } | { kind: 'unanswered'; channel?: stri
  * all, when the connection failed or the app stopped waiting. The request may have reached the
  * device, or may still. Nothing comes after a `4xx`: after the device's refusals (`409`
  * `update_unavailable`, `update_in_progress` and `unknown_channel`), which changed nothing; after
- * any other, which says that nothing reached the device; and after a `404`, which says that the
- * device left the home, whose reads answer `404` too. Nor after an answer that the app cannot
- * read (`ProtocolError`), whose status says what it would with a body, or a session that has
- * ended (`SignedOut`), which the cloud refuses with a `401` before it relays anything.
+ * any other, which says that nothing reached the device, or that it takes no such request
+ * (`409` `device_unsupported`, which the cloud answers too when the device answered
+ * `not_supported`); and after a `404`, which says that the device left the home, whose reads
+ * answer `404` too. Nor after an answer that the app cannot read (`ProtocolError`), whose status
+ * says what it would with a body, or a session that has ended (`SignedOut`), which the cloud
+ * refuses with a `401` before it relays anything.
  */
 export function unknownOutcome(error: Error): boolean {
   return error instanceof Unavailable || error instanceof Unreachable;

@@ -271,7 +271,9 @@ describe('a read that fails', () => {
     queries.setQueryData(HOMES, homes, { updatedAt: Date.now() - 60_000 });
     at.down.add('homes');
     await look(at, <HomeScreen homeId={at.home.id} />, queries);
-    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    // The error page's alert: the notice above the page that the old list showed has the same
+    // words, from the cache, a moment before the page hears of the failure.
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.queryByRole('header', { name: 'Nhà quê' })).toBeNull();
     at.down.clear();
     at.held.add('homes');
@@ -311,7 +313,7 @@ describe('a read that fails', () => {
     queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
     at.down.add('homes');
     await look(at, <HomeScreen />, queries);
-    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    expect(await screen.findByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     expect(screen.queryByRole('header', { name: 'Welcome' })).toBeNull();
     at.down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));

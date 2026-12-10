@@ -53,9 +53,23 @@ export interface Rename {
 }
 
 /**
+ * `device` as the cloud answered, in place of the one that a list of the home's devices holds.
+ * A list without it, read before it was added, is left to the read that follows: written, it
+ * would pass for a read since, which says that the device is gone (`useReadSince`), and
+ * TanStack Query writes nothing for an `undefined` (@tanstack/query-core 5.105.3,
+ * `setQueryData`).
+ */
+function answered(device: App.Device) {
+  return (devices: App.Device[] | undefined) =>
+    devices?.some((each) => each.id === device.id) === true
+      ? devices.map((each) => (each.id === device.id ? device : each))
+      : undefined;
+}
+
+/**
  * Rename a device, as the screen last read it: a change made meanwhile, by someone else, is
- * refused (`etag_mismatch`). The device as renamed goes into the cache at once, and the devices are read
- * again either way, since an answer lost may hide a change made.
+ * refused (`etag_mismatch`). The device as renamed goes at once into a list that holds it, and the
+ * devices are read again either way, since an answer lost may hide a change made.
  */
 export function useRenameDevice(homeId: string) {
   const cloud = useCloud();
@@ -63,10 +77,7 @@ export function useRenameDevice(homeId: string) {
   return useMutation({
     mutationFn: ({ device, name }: Rename) =>
       cloud.updateDevice(homeId, device.id, { name }, device.etag),
-    onSuccess: (renamed) =>
-      queries.setQueryData<App.Device[]>(devicesOf(homeId), (devices) =>
-        devices?.map((each) => (each.id === renamed.id ? renamed : each)),
-      ),
+    onSuccess: (renamed) => queries.setQueryData(devicesOf(homeId), answered(renamed)),
     onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
   });
 }
@@ -118,10 +129,7 @@ export function useUpdateRequest(homeId: string, deviceId: string) {
           return cloud.configureUpdates(homeId, deviceId, request.changes);
       }
     },
-    onSuccess: (answered) =>
-      queries.setQueryData<App.Device[]>(devicesOf(homeId), (devices) =>
-        devices?.map((each) => (each.id === answered.id ? answered : each)),
-      ),
+    onSuccess: (device) => queries.setQueryData(devicesOf(homeId), answered(device)),
     onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
   });
 }

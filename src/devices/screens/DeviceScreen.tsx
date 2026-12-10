@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated, useReadSinceShown } from '@/src/shared/queries';
+import { Outdated, useReadSince } from '@/src/shared/queries';
 
 import { devicesOf } from '../domain/keys';
 import { kindOf } from '../domain/kinds';
@@ -67,7 +67,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
     waits: (devices) =>
       readsLater(later) || following(devices?.find((each) => each.id === deviceId)),
   });
-  const readSince = useReadSinceShown(devices, `${home.id} ${deviceId}`);
+  const readSince = useReadSince(devices, `${home.id} ${deviceId}`);
   // A read that shows a channel change come late starts the device's check from that read. The
   // state follows the read as the page renders, as React adjusts state that follows a prop
   // (react.dev, You Might Not Need an Effect, "Adjusting some state when a prop changes").
