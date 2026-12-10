@@ -4,19 +4,27 @@
 // confirms first and which leaves the device as it is (PROV-4).
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { createRef } from 'react';
 import { Alert, type AlertButton } from 'react-native';
 
 import type { QueryClient } from '@tanstack/react-query';
 
-import { DeviceScreen, devicesOf, HomeDevices } from '@/src/devices';
+import { DeviceScreen, devicesOf, HomeDevices, useDevices } from '@/src/devices';
 import { HomeScreen, PersonScreen } from '@/src/homes';
 import type { CloudRequest, CloudResponse, DeviceHello, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
-import { renderScreen } from '../render';
-import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
+import { Later, renderScreen, type Opening } from '../render';
+import {
+  CANNOT_SERVE,
+  failing,
+  OUTDATED,
+  readAgain,
+  sentBefore,
+  untried,
+} from '../shared/cloud/failing';
 import { HELLO, Robot } from '../shared/cloud/robot';
 
 jest.mock('expo-router', () => ({
@@ -113,6 +121,12 @@ async function look(at: Household, viewer: Viewer, deviceId: string, looking: Lo
     looking.languages,
   );
   await screen.findByRole('header', { name: /^(About this device|Thông tin thiết bị)$/ });
+}
+
+/** What reads a home's devices under a device's page: the home's page, as the stack keeps it. */
+function Devices({ homeId }: { homeId: string }) {
+  useDevices(homeId);
+  return null;
 }
 
 /** A cloud of app API 1.4, which has no renaming: its devices come without an ETag. */
@@ -307,6 +321,66 @@ describe('what the page says of the device', () => {
     expect(screen.queryByLabelText('Loading this device')).toBeNull();
     await cloud.release();
     expect(screen.getByText('This device is no longer in the home.')).toBeOnTheScreen();
+  });
+
+  test('opened while a read sent before the device was added is under way: read again, not gone', async () => {
+    const at = await household();
+    const cloud = sentBefore(at.cloud);
+    const queries = untried();
+    // The home's devices as read a minute ago, which the home's page under it reads again.
+    queries.setQueryData(devicesOf(at.home.id), [], { updatedAt: Date.now() - 60_000 });
+    const opening = createRef<Opening>();
+    await renderScreen(
+      <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
+        <Later under={<Devices homeId={at.home.id} />} ref={opening} />
+      </Account>,
+    );
+    await waitFor(() => expect(cloud.kept()).toBe(1));
+    // Bi is added on another phone, and its page opened, while that read is under way.
+    const bi = await at.add('Bi');
+    await act(async () =>
+      opening.current?.open(<DeviceScreen homeId={at.home.id} deviceId={bi.id} />),
+    );
+    expect(await screen.findByLabelText('Loading this device')).toBeOnTheScreen();
+    await cloud.deliver();
+    expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
+    expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
+    expect(cloud.state.sent).toBe(2);
+  });
+
+  test('given another device as it stays open, over a read sent before it was added: read again', async () => {
+    const at = await household();
+    const bi = await at.add('Bi');
+    const cloud = sentBefore(at.cloud, { keeping: false });
+    const queries = untried();
+    const opening = createRef<Opening>();
+    await renderScreen(
+      <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
+        <Later under={<Devices homeId={at.home.id} />} ref={opening} />
+      </Account>,
+    );
+    await act(async () =>
+      opening.current?.open(<DeviceScreen homeId={at.home.id} deviceId={bi.id} />),
+    );
+    expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
+    const before = cloud.state.sent;
+    // The home's page reads its devices again, and Bo is added on another phone meanwhile.
+    cloud.state.keeping = true;
+    await act(async () => {
+      void queries.refetchQueries({ queryKey: devicesOf(at.home.id) });
+    });
+    await waitFor(() => expect(cloud.kept()).toBe(1));
+    const bo = await at.add('Bo');
+    // The same page, given Bo, as a route's parameters change.
+    await act(async () =>
+      opening.current?.open(<DeviceScreen homeId={at.home.id} deviceId={bo.id} />),
+    );
+    expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
+    await cloud.deliver();
+    expect(await screen.findByDisplayValue('Bo')).toBeOnTheScreen();
+    expect(screen.queryByText('This device is no longer in the home.')).toBeNull();
+    // The home's read, and the page's own.
+    expect(cloud.state.sent).toBe(before + 2);
   });
 });
 

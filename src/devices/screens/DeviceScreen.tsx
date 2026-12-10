@@ -72,6 +72,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
     devices,
     `${home.id} ${deviceId}`,
     devices.data !== undefined && device === undefined,
+    devicesOf(home.id),
   );
   // A read that shows a channel change come late starts the device's check from that read. The
   // state follows the read as the page renders, as React adjusts state that follows a prop

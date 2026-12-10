@@ -2,22 +2,31 @@
 // One person in a home, on the simulated cloud: what each role may do to them, renaming, a name
 // changed meanwhile, their role, and removing or leaving, which the phone's own dialog confirms
 // first.
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
+import { createRef } from 'react';
 import { Alert, type AlertButton } from 'react-native';
 
 import type { QueryClient } from '@tanstack/react-query';
 
 import { HomeScreen, PersonScreen } from '@/src/homes';
 import { HOMES, membersOf } from '@/src/homes/domain/keys';
+import { useHomes, useMembers } from '@/src/homes/services/homes';
 import type { CloudRequest, CloudResponse, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn } from '../account/render';
-import { renderScreen } from '../render';
-import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
+import { Later, renderScreen, type Opening } from '../render';
+import {
+  CANNOT_SERVE,
+  failing,
+  OUTDATED,
+  readAgain,
+  sentBefore,
+  untried,
+} from '../shared/cloud/failing';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -56,6 +65,18 @@ async function household() {
 }
 
 type Household = Awaited<ReturnType<typeof household>>;
+
+/** What reads the person's homes under a page: the list of homes, as the stack keeps it. */
+function Homes() {
+  useHomes();
+  return null;
+}
+
+/** What reads a home's people under a person's page: the home's page, as the stack keeps it. */
+function People({ homeId }: { homeId: string }) {
+  useMembers(homeId);
+  return null;
+}
 
 /** `viewer` looks at the page of the person named `name`, through `transport` if given. */
 async function look(
@@ -658,4 +679,67 @@ describe('a read that fails', () => {
     );
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Minh');
   });
+
+  test('opened while a read of the people sent before the person was added is under way: read again', async () => {
+    const at = await household();
+    const cloud = sentBefore(at.cloud, { read: 'members' });
+    const queries = untried();
+    // The home's people as read a minute ago, which the home's page under it reads again.
+    const people = (await at.api.members(at.home.id)).members;
+    queries.setQueryData(membersOf(at.home.id), people, { updatedAt: Date.now() - 60_000 });
+    const opening = createRef<Opening>();
+    await renderScreen(
+      <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
+        <Later under={<People homeId={at.home.id} />} ref={opening} />
+      </Account>,
+    );
+    await waitFor(() => expect(cloud.kept()).toBe(1));
+    // Ông's profile is added on another phone, and its page opened, while that read is under way.
+    await at.api.addProfile(at.home.id, 'Ông');
+    const ong = await at.member('Ông');
+    await act(async () =>
+      opening.current?.open(<PersonScreen homeId={at.home.id} memberId={ong} />),
+    );
+    expect(await screen.findByLabelText('Loading this person')).toBeOnTheScreen();
+    await cloud.deliver();
+    expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Ông');
+    expect(screen.queryByText('This person is no longer in the home.')).toBeNull();
+  });
+
+  test.each([
+    [
+      'the page of a person of the home',
+      (home: string, member: string) => <PersonScreen homeId={home} memberId={member} />,
+      () => screen.findByTestId('person-name'),
+    ],
+    [
+      "the home's screen",
+      (home: string) => <HomeScreen homeId={home} />,
+      () => screen.findByRole('header', { name: HOME.name }),
+    ],
+  ])(
+    '%s, opened while a read of the homes sent before the person joined is under way: read again',
+    async (_, page, shown) => {
+      const at = await household();
+      const hoa = await signedIn('Hoa', at.cloud);
+      const cloud = sentBefore(at.cloud, { read: 'homes' });
+      const queries = untried();
+      // Hoa's homes as read a minute ago, none, which the page under it reads again.
+      queries.setQueryData(HOMES, [], { updatedAt: Date.now() - 60_000 });
+      const opening = createRef<Opening>();
+      await renderScreen(
+        <Account transport={cloud.transport} secrets={hoa.secrets} queries={queries}>
+          <Later under={<Homes />} ref={opening} />
+        </Account>,
+      );
+      await waitFor(() => expect(cloud.kept()).toBe(1));
+      // Hoa joins on another phone, and the page opens, while that read is under way.
+      await hoa.api.acceptInvitation((await at.api.createInvitation(at.home.id)).code);
+      await act(async () => opening.current?.open(page(at.home.id, await at.member('Hoa'))));
+      expect(await screen.findByLabelText('Loading your homes')).toBeOnTheScreen();
+      await cloud.deliver();
+      expect(await shown()).toBeOnTheScreen();
+      expect(screen.queryByText('You are not in this home.')).toBeNull();
+    },
+  );
 });

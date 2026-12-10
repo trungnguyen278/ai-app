@@ -2,7 +2,7 @@
 // Adding a device, as a person sees it (ADR-0013 of ai-platform): the explanation, Bluetooth, the
 // code, the network, the name and "Ready", each failure in its own words; against simulated
 // devices in set-up and the simulated cloud.
-import { onlineManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { AppState, Linking, type AppStateStatus } from 'react-native';
@@ -25,8 +25,8 @@ import {
   failing,
   heard,
   OUTDATED,
-  READS,
   readAgain,
+  sentBefore,
   untried,
 } from '../shared/cloud/failing';
 import { HOME, qrOf, scan, world } from './world';
@@ -72,6 +72,7 @@ afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
   onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
 });
 
 /** The screen "Add a device" of `made`'s home, for the person whose session `secrets` holds. */
@@ -100,6 +101,23 @@ async function open(
 function pastDeadline() {
   const { online_timeout, online_poll } = runtimeSettings().setup;
   return (online_timeout + 2 * online_poll) * 1000;
+}
+
+/** A device that reaches the cloud only on `arrive`, as if its network were slow. */
+function arriving() {
+  const later: { cloud?: DeviceServer; arrive?: () => void; reach: () => DeviceServer } = {
+    reach: () => ({
+      connectDevice: (key, hello, session) => {
+        later.arrive = () => later.cloud?.connectDevice(key, hello, session);
+        return 'hello';
+      },
+      reportUpdate: (key, update) => later.cloud?.reportUpdate(key, update),
+      channelFile: (channel) => later.cloud?.channelFile(channel),
+      publishChannel: (file) => later.cloud?.publishChannel(file),
+      setLowest: (kind, model, software) => later.cloud?.setLowest(kind, model, software),
+    }),
+  };
+  return later;
 }
 
 /** Until the cache's list of the home's devices holds `made`'s device. */
@@ -355,21 +373,9 @@ describe('adding a device', () => {
   });
 
   test('a device that comes online a moment later: ready, once the devices are read again', async () => {
-    // The device reaches the cloud only when the test says so, as if its network were slow.
-    const later: { arrive?: () => void } = {};
-    let cloud: DeviceServer | undefined;
-    const reach = (): DeviceServer => ({
-      connectDevice: (key, hello, session) => {
-        later.arrive = () => cloud?.connectDevice(key, hello, session);
-        return 'hello';
-      },
-      reportUpdate: (key, update) => cloud?.reportUpdate(key, update),
-      channelFile: (channel) => cloud?.channelFile(channel),
-      publishChannel: (file) => cloud?.publishChannel(file),
-      setLowest: (kind, model, software) => cloud?.setLowest(kind, model, software),
-    });
-    const made = await world({ devices: [{ joined: 'Quán cà phê', reach }] });
-    cloud = made.cloud;
+    const later = arriving();
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: later.reach }] });
+    later.cloud = made.cloud;
     await open(made);
     await toCamera();
     await show(qrOf(made.devices[0]));
@@ -743,36 +749,6 @@ describe('when something goes wrong', () => {
   });
 });
 
-/**
- * The cloud's answers to reads of a home's devices, as the cloud was when each was sent, heard
- * only on `deliver`: a read under way as set-up adds a device began before it.
- */
-function sentBefore(cloud: Transport) {
-  const kept: (() => void)[] = [];
-  let keeping = true;
-  const transport: Transport = {
-    send: (request) => {
-      if (
-        !keeping ||
-        request.method !== 'GET' ||
-        !READS.devices.test(request.target.split('?')[0])
-      ) {
-        return cloud.send(request);
-      }
-      const answer = cloud.send(request);
-      return new Promise((resolve) => kept.push(() => resolve(answer)));
-    },
-  };
-  const deliver = async () => {
-    keeping = false;
-    await act(async () => {
-      for (const go of kept.splice(0)) go();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  };
-  return { transport, deliver };
-}
-
 /** What reads a home's devices beside set-up, as the home's page under it does. */
 function Devices({ homeId }: { homeId: string }) {
   useDevices(homeId);
@@ -804,6 +780,119 @@ describe('"Ready", from reads since the device was added', () => {
     await act(async () => onlineManager.setOnline(true));
     expect(await screen.findByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
   });
+
+  test('offline as reads since showed it, then failing before the deadline: late only once read after it', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    await open(made, made.secrets, cloud.transport, untried());
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    // Reads since "Ready" opened show the device offline; then the cloud fails, before the
+    // deadline: those reads ended before it, and tell nothing of the device then.
+    const poll = runtimeSettings().setup.online_poll * 1000;
+    const before = cloud.reads('devices');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2 * poll);
+    });
+    expect(cloud.reads('devices')).toBeGreaterThan(before);
+    cloud.down.add('devices');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(pastDeadline());
+    });
+    expect(screen.queryByRole('alert', LATE_NOTICE)).toBeNull();
+    expect(screen.getByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    // The cloud back, a read shows the device still offline: now it is late.
+    cloud.down.clear();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2 * poll);
+    });
+    expect(screen.getByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+
+  test('offline at the deadline, the app in the background since: late from the read the deadline sent', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
+    const cloud = failing(made.cloud);
+    await open(made, made.secrets, cloud.transport, untried());
+    await toCamera();
+    await show(qrOf(made.devices[0]));
+    expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+    jest.useFakeTimers();
+    const { online_poll, online_timeout } = runtimeSettings().setup;
+    const deadline = Date.now() + online_timeout * 1000;
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(deadline - Date.now() - 500);
+    });
+    // In the background, TanStack Query polls no more: the read that the deadline sends is the
+    // only one after it, and it counts, even if it ends before the page renders the deadline
+    // passed, as within `act`, which renders at its end.
+    await act(async () => focusManager.setFocused(false));
+    const before = cloud.reads('devices');
+    for (let poll = 0; poll < 2; poll += 1) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(online_poll * 1000);
+      });
+    }
+    expect(cloud.reads('devices')).toBe(before + 1);
+    expect(screen.getByRole('alert', LATE_NOTICE)).toBeOnTheScreen();
+  });
+
+  // TanStack Query drops a read under way for a read again only in a query with data: with none
+  // yet, the deadline has to drop it itself.
+  test.each([
+    ['over the list the name page read', false],
+    ['with no list read yet', true],
+  ])(
+    'a read sent before the deadline, heard after it, the device online meanwhile, %s: online, not late',
+    async (_, unread) => {
+      const later = arriving();
+      const made = await world({ devices: [{ joined: 'Quán cà phê', reach: later.reach }] });
+      later.cloud = made.cloud;
+      const failed = failing(made.cloud);
+      if (unread) failed.down.add('devices');
+      const cloud = sentBefore(failed.transport, { keeping: false });
+      const queries = untried();
+      await open(made, made.secrets, cloud.transport, queries);
+      await toCamera();
+      await show(qrOf(made.devices[0]));
+      expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
+      jest.useFakeTimers();
+      const { online_poll, online_timeout } = runtimeSettings().setup;
+      const deadline = Date.now() + online_timeout * 1000;
+      await fireEvent.press(screen.getByRole('button', CONTINUE));
+      expect(await screen.findByText(WAITING, UNMARKED)).toBeOnTheScreen();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(deadline - Date.now() - (online_poll * 1000 + 500));
+      });
+      expect(queries.getQueryData(devicesOf(made.home.id)) === undefined).toBe(unread);
+      // The last read before the deadline is answered as the device was when it was sent, offline,
+      // and heard only after the deadline; the device comes online meanwhile.
+      failed.down.clear();
+      cloud.state.keeping = true;
+      for (let step = 0; cloud.kept() === 0 && step < 2 * online_poll * 20; step += 1) {
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(50);
+        });
+      }
+      cloud.state.keeping = false;
+      expect(cloud.kept()).toBe(1);
+      expect(Date.now()).toBeLessThan(deadline);
+      later.arrive?.();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(deadline - Date.now() + 1000);
+      });
+      jest.useRealTimers();
+      await cloud.deliver();
+      expect(screen.queryByRole('alert', LATE_NOTICE)).toBeNull();
+      expect(await screen.findByText('Robot is online in the home.', UNMARKED)).toBeOnTheScreen();
+      expect(screen.queryByRole('alert', LATE_NOTICE)).toBeNull();
+    },
+  );
 
   test('offline before any read since, over a list from before without the device: neither late nor gone', async () => {
     const made = await world({ devices: [{ joined: 'Quán cà phê', reach: () => undefined }] });
