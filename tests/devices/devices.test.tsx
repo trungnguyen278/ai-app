@@ -2,13 +2,13 @@
 // A home's devices, on the simulated cloud: the list on the home's screen, a device's page as
 // each role sees it, renaming it with its ETag, and removing it, which the phone's own dialog
 // confirms first and which leaves the device as it is (PROV-4).
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { Alert, type AlertButton } from 'react-native';
 
 import type { QueryClient } from '@tanstack/react-query';
 
-import { DeviceScreen, HomeDevices } from '@/src/devices';
+import { DeviceScreen, devicesOf, HomeDevices } from '@/src/devices';
 import { HomeScreen, PersonScreen } from '@/src/homes';
 import type { CloudRequest, CloudResponse, DeviceHello, Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
@@ -285,16 +285,28 @@ describe('what the page says of the device', () => {
     expect(screen.getByText('2.0.1')).toBeOnTheScreen();
   });
 
-  test('a device no longer in the home is said so', async () => {
+  test('a device no longer in the home is said so, and stays so while read again', async () => {
     const at = await household();
     const bi = await at.add('Bi');
     await at.api.removeDevice(at.home.id, bi.id);
+    const cloud = failing(at.cloud);
+    const queries = untried();
     await renderScreen(
-      <Account transport={at.cloud} secrets={at.sessions.linh}>
+      <Account transport={cloud.transport} secrets={at.sessions.linh} queries={queries}>
         <DeviceScreen homeId={at.home.id} deviceId={bi.id} />
       </Account>,
     );
     expect(await screen.findByText('This device is no longer in the home.')).toBeOnTheScreen();
+    // A read in the background, as when the app comes to the front: the page stays meanwhile.
+    cloud.held.add('devices');
+    await act(async () => {
+      void queries.refetchQueries({ queryKey: devicesOf(at.home.id) });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText('This device is no longer in the home.')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Loading this device')).toBeNull();
+    await cloud.release();
+    expect(screen.getByText('This device is no longer in the home.')).toBeOnTheScreen();
   });
 });
 

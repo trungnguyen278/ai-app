@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated, useReadSince } from '@/src/shared/queries';
+import { Outdated, useReadSinceOpened } from '@/src/shared/queries';
 
 import { devicesOf } from '../domain/keys';
 import { kindOf } from '../domain/kinds';
@@ -67,14 +67,20 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
     waits: (devices) =>
       readsLater(later) || following(devices?.find((each) => each.id === deviceId)),
   });
-  const readSince = useReadSince(devices, `${home.id} ${deviceId}`);
+  const device = devices.data?.find((each) => each.id === deviceId);
+  const readSince = useReadSinceOpened(
+    devices,
+    `${home.id} ${deviceId}`,
+    devices.data !== undefined && device === undefined,
+  );
   // A read that shows a channel change come late starts the device's check from that read. The
   // state follows the read as the page renders, as React adjusts state that follows a prop
   // (react.dev, You Might Not Need an Effect, "Adjusting some state when a prop changes").
-  const device = devices.data?.find((each) => each.id === deviceId);
   const channel = device?.update?.channel;
   if (movedLate(later, channel)) tell({ type: 'read', channel });
-  if (devices.isPending) {
+  // A list without the device says that it is gone only once read since the page opened: until
+  // then, the page's shape, as while the first read is under way.
+  if (devices.isPending || (device === undefined && !readSince && !devices.isError)) {
     return (
       <Screen style={styles.page}>
         <View accessibilityLabel={text('devices.device.loading')} style={styles.page}>

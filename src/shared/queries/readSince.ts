@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /** A moment a screen marks by a value that changes as it comes, such as the subject it shows. */
 export type Moment = string | number | boolean | undefined;
@@ -28,4 +28,31 @@ export function useReadSince(read: { dataUpdatedAt: number }, moment: Moment): b
   const [marked, mark] = useState({ moment, at: read.dataUpdatedAt });
   if (marked.moment !== moment) mark({ moment, at: read.dataUpdatedAt });
   return read.dataUpdatedAt !== marked.at;
+}
+
+/**
+ * Whether a read has ended since a page of one item began to show `subject`, which a list that
+ * `lacks` it needs before the page may say that the item is gone. A list that the cache held from
+ * before cannot tell an item added since, by set-up or on another phone, from one gone, and a
+ * read that waits while the phone is offline, or that is under way, tells nothing yet: the page
+ * shows its shape until a read since tells. Until one has, while the list lacks the subject, such
+ * a read is asked for: TanStack Query reads again as a page opens only a list older than its
+ * `staleTime` (@tanstack/query-core 5.105.3, `refetchOnMount`). A read already under way is
+ * joined, not dropped (`cancelRefetch: false`): it ends after the page opened.
+ */
+export function useReadSinceOpened(
+  read: {
+    dataUpdatedAt: number;
+    refetch: (options: { cancelRefetch: boolean }) => Promise<unknown>;
+  },
+  subject: Moment,
+  lacks: boolean,
+): boolean {
+  const since = useReadSince(read, subject);
+  const asks = lacks && !since;
+  const { refetch } = read;
+  useEffect(() => {
+    if (asks) void refetch({ cancelRefetch: false });
+  }, [asks, refetch]);
+  return since;
 }

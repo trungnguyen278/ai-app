@@ -2,11 +2,13 @@
 // A device's updates on its page, on the simulated cloud, which relays each request to the
 // device's side of its session (the app API, Updating a device): what the page says of each
 // state, what it offers whom, the requests it sends, and what it says when the device refuses.
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Alert, Linking, type AlertButton } from 'react-native';
 
 import { DeviceScreen, HomeDevices } from '@/src/devices';
 import { HomeScreen } from '@/src/homes';
+import { HOMES } from '@/src/homes/domain/keys';
 import {
   Unreachable,
   type CloudRequest,
@@ -919,7 +921,12 @@ describe('a read that fails', () => {
         <DeviceScreen homeId={bi.home.id} deviceId={bi.device.id} />
       </Account>,
     );
-    await advance(RETRIED + 1000);
+    await advance(1000);
+    // While the first read and its retries are under way, the list from before tells nothing of
+    // Bi: the page's shape.
+    expect(screen.getByLabelText('Loading this device')).toBeOnTheScreen();
+    expect(screen.queryByText(MISSING)).toBeNull();
+    await advance(RETRIED);
     expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.queryByText(MISSING)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
@@ -929,6 +936,43 @@ describe('a read that fails', () => {
     down.on = false;
     await advance(RETRIED);
     expect(screen.getByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+  });
+
+  test('over a list read before the device was added, the phone offline: its shape, until a read', async () => {
+    const bi = await withBi();
+    const queries = newQueryClient(runtimeSettings().queries);
+    queries.setQueryData(HOMES, (await bi.linh.api.homes()).homes);
+    queries.setQueryData(devicesOf(bi.home.id), [], { updatedAt: Date.now() - 60_000 });
+    // TanStack Query holds the read while the phone is offline: it tells nothing yet.
+    onlineManager.setOnline(false);
+    try {
+      await renderScreen(
+        <Account transport={bi.cloud} secrets={bi.linh.secrets} queries={queries}>
+          <DeviceScreen homeId={bi.home.id} deviceId={bi.device.id} />
+        </Account>,
+      );
+      expect(await screen.findByLabelText('Loading this device')).toBeOnTheScreen();
+      await pause(500);
+      expect(screen.queryByText(MISSING)).toBeNull();
+      await act(async () => onlineManager.setOnline(true));
+      expect(await screen.findByRole('header', { name: 'About this device' })).toBeOnTheScreen();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  test('over a fresh list read before the device was added: read again at once', async () => {
+    const bi = await withBi();
+    // Read a moment ago, before Bi was added: fresh, which TanStack Query does not read again as
+    // a page opens.
+    const queries = newQueryClient(runtimeSettings().queries);
+    queries.setQueryData(devicesOf(bi.home.id), []);
+    await renderScreen(
+      <Account transport={bi.cloud} secrets={bi.linh.secrets} queries={queries}>
+        <DeviceScreen homeId={bi.home.id} deviceId={bi.device.id} />
+      </Account>,
+    );
+    expect(await screen.findByRole('header', { name: 'About this device' })).toBeOnTheScreen();
   });
 
   test('while the page follows an install: the page stays, and says it may be out of date', async () => {
