@@ -18,7 +18,7 @@ import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn } from '../account/render';
-import { Later, renderScreen, type Opening } from '../render';
+import { goOffline, goOnline, Later, renderScreen, type Opening } from '../render';
 import {
   CANNOT_SERVE,
   failing,
@@ -176,6 +176,31 @@ describe('what each role is offered', () => {
     expect(screen.getByTestId('person-name')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Leave the home' })).toBeOnTheScreen();
   });
+});
+
+test('offline, every change is faint, and the keyboard saves nothing; the name typed stays', async () => {
+  const at = await household();
+  const queries = newQueryClient(runtimeSettings().queries);
+  await look(at, 'linh', 'An', queries);
+  await fireEvent.changeText(screen.getByTestId('person-name'), 'An Bo');
+  const changes = () => [
+    screen.getByRole('button', { name: 'Save the name' }),
+    screen.getByRole('radio', { name: /^Member/ }),
+    screen.getByRole('button', { name: 'Remove from the home' }),
+  ];
+  await goOffline();
+  for (const change of changes()) expect(change).toBeDisabled();
+  await fireEvent(screen.getByTestId('person-name'), 'submitEditing');
+  expect(queries.getMutationCache().getAll()).toEqual([]);
+  expect(screen.getByDisplayValue('An Bo')).toBeOnTheScreen();
+  await goOnline();
+  for (const change of changes()) expect(change).toBeEnabled();
+  await screen.unmount();
+  await look(at, 'minh', 'Minh');
+  await goOffline();
+  expect(screen.getByRole('button', { name: 'Leave the home' })).toBeDisabled();
+  await goOnline();
+  expect(screen.getByRole('button', { name: 'Leave the home' })).toBeEnabled();
 });
 
 describe('renaming', () => {
@@ -536,6 +561,10 @@ describe('a read that fails', () => {
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.getByRole('alert')).toBeOnTheScreen();
     expect(screen.queryByText(OUTDATED)).toBeNull();
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
     down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('person-name')).toHaveDisplayValue('Bà');

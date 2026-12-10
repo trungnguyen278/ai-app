@@ -17,7 +17,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import type { App } from '@/src/shared/protocols';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useOffline } from '@/src/shared/queries';
 
 import { invitationLink } from '../domain/links';
 import { HOMES_READ } from '../domain/keys';
@@ -36,6 +36,7 @@ export function InviteScreen({ homeId }: { homeId: string }) {
 function Invite({ home }: { home: App.Home }) {
   const text = useText();
   const invite = useInvite(home.id);
+  const offline = useOffline();
   if (invite.data !== undefined) {
     return <Made home={home} invitation={invite.data} />;
   }
@@ -53,6 +54,7 @@ function Invite({ home }: { home: App.Home }) {
       <Button
         label={text('homes.invite.make')}
         busy={invite.isPending}
+        disabled={offline}
         onPress={() =>
           invite.mutate(undefined, {
             onSuccess: () => haptic('success'),

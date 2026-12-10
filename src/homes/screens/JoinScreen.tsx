@@ -20,6 +20,7 @@ import {
   TYPE,
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
+import { useOffline } from '@/src/shared/queries';
 import { QrScanner } from '@/src/shared/scanner';
 
 import { codeIn } from '../domain/links';
@@ -129,6 +130,7 @@ function Preview({ code, onAnother }: { code: string; onAnother: () => void }) {
   const text = useText();
   const preview = useInvitationPreview(code);
   const accept = useAccept();
+  const offline = useOffline();
 
   if (preview.isPending) {
     return (
@@ -153,6 +155,7 @@ function Preview({ code, onAnother }: { code: string; onAnother: () => void }) {
           variant="secondary"
           label={text('join.retry')}
           onPress={() => void preview.refetch()}
+          disabled={offline}
         />
       </Screen>
     );
@@ -183,6 +186,7 @@ function Preview({ code, onAnother }: { code: string; onAnother: () => void }) {
         <Button
           label={text('join.accept')}
           busy={accept.isPending}
+          disabled={offline}
           onPress={() =>
             accept.mutate(code, {
               onSuccess: ({ home }) => {

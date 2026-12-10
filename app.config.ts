@@ -49,6 +49,7 @@ export interface Settings {
   sign_in: { providers: string[] };
   session: { refresh_margin: number };
   queries: { retries: number; stale_time: number };
+  offline_notice: { delay: number; back_online: number };
   setup: { answer_timeout: number };
   devices: { update_poll: number; follow_after_request: number };
   cloud: {
@@ -86,8 +87,17 @@ export interface Settings {
 
 /** What the app reads of its settings while it runs, in Expo's `extra` (src/shared/config). */
 export function runtimeSettings(settings: Settings) {
-  const { sign_in, session, queries, setup, devices, cloud } = settings;
-  return { studio: settings.studio.enabled, sign_in, session, queries, setup, devices, cloud };
+  const { sign_in, session, queries, offline_notice, setup, devices, cloud } = settings;
+  return {
+    studio: settings.studio.enabled,
+    sign_in,
+    session,
+    queries,
+    offline_notice,
+    setup,
+    devices,
+    cloud,
+  };
 }
 
 /**

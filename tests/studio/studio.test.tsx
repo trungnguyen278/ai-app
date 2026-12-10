@@ -116,8 +116,8 @@ test.each([
 test('the components page shows a button of every weight and state', async () => {
   await renderScreen(<ComponentsScreen />);
   // Primary, secondary, plain, danger, disabled, busy, the one that toggles busy, the four that
-  // bring notices, and the one that moves the progress bar.
-  expect(screen.getAllByRole('button')).toHaveLength(12);
+  // bring notices, the three of the strip, and the one that moves the progress bar.
+  expect(screen.getAllByRole('button')).toHaveLength(15);
   expect(screen.getByRole('button', { name: 'Remove from the home' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Not available' })).toBeDisabled();
   // Only the sample progress bar, until a button is busy.
@@ -182,6 +182,21 @@ test('the components page brings notices for a screen reader to say', async () =
   await press('Both at once');
   expect(alert(FIRST)).toBeOnTheScreen();
   expect(status()).toBeOnTheScreen();
+});
+
+test('the components page shows the strip, offline, back online, and hidden', async () => {
+  await renderScreen(<ComponentsScreen />);
+  const OFFLINE = 'No internet connection. Changes can be made once this phone is back online.';
+  const BACK = 'This phone is back online.';
+  const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+  expect(screen.queryByText(OFFLINE)).toBeNull();
+  await press('Offline');
+  expect(screen.getByText(OFFLINE)).toBeOnTheScreen();
+  await press('Back online');
+  expect(screen.getByText(BACK)).toBeOnTheScreen();
+  expect(screen.queryByText(OFFLINE)).toBeNull();
+  await press('Hide');
+  expect(screen.queryByText(BACK)).toBeNull();
 });
 
 test('the motion page adds and removes items', async () => {

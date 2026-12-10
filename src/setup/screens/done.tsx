@@ -14,7 +14,7 @@ import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { accepts, type App } from '@/src/shared/protocols';
 import { goBack } from '@/src/shared/navigation';
-import { Outdated, readAnew, useLoadingError } from '@/src/shared/queries';
+import { Outdated, readAnew, useLoadingError, useOffline } from '@/src/shared/queries';
 
 import { shownSsid } from '../domain/wifi';
 import type { NetworkStatus } from '../services/session';
@@ -156,6 +156,7 @@ function Ready({
   sinceAdded: boolean;
 }) {
   const text = useText();
+  const offline = useOffline();
   const nameOf = useDeviceNames();
   const { online_poll, online_timeout } = runtimeSettings().setup;
   const devices = useDevices(home.id, {
@@ -229,6 +230,7 @@ function Ready({
             label={text('devices.retry')}
             busy={devices.isFetching}
             onPress={() => void devices.refetch()}
+            disabled={offline}
           />
         </View>
       ) : (

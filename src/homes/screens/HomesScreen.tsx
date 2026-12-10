@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, Press, Screen, SPACE, Text } from '@/src/shared/design';
-import { Outdated, useLoadingError } from '@/src/shared/queries';
+import { Outdated, useLoadingError, useOffline } from '@/src/shared/queries';
 
 import { HOMES_READ } from '../domain/keys';
 import { roleOf } from '../domain/people';
@@ -14,6 +14,7 @@ import { useHomes } from '../services/homes';
 /** Every home the person is in, to open one, and a new one to create or join. */
 export function HomesScreen() {
   const text = useText();
+  const offline = useOffline();
   const homes = useHomes();
   // Why the first read failed, which stays while Try again reads them again.
   const unread = useLoadingError(homes);
@@ -31,6 +32,7 @@ export function HomesScreen() {
             label={text('homes.retry')}
             busy={homes.isFetching}
             onPress={() => void homes.refetch()}
+            disabled={offline}
           />
         </View>
       )}

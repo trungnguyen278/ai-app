@@ -24,7 +24,7 @@ import {
   VIEW_BLEND,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useLoadingError, useReadSinceOpened } from '@/src/shared/queries';
+import { Outdated, useLoadingError, useOffline, useReadSinceOpened } from '@/src/shared/queries';
 
 import { HOMES, homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
@@ -41,6 +41,7 @@ export type HomeSection = (home: App.Home) => ReactNode;
  */
 export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: HomeSection }) {
   const text = useText();
+  const offline = useOffline();
   const homes = useHomes();
   // The home the screen is about: the one named, or the person's first.
   const named =
@@ -79,6 +80,7 @@ export function HomeScreen({ homeId, devices }: { homeId?: string; devices?: Hom
           label={text('homes.retry')}
           busy={homes.isFetching}
           onPress={() => void homes.refetch()}
+          disabled={offline}
         />
       </Screen>
     );
@@ -205,6 +207,7 @@ function Invitations({ homeId }: { homeId: string }) {
   const text = useText();
   const invitations = useInvitations(homeId);
   const revoke = useRevokeInvitation(homeId);
+  const offline = useOffline();
   // Why their first read failed, which stays while Try again reads them again.
   const unread = useLoadingError(invitations);
   if (unread === undefined && (invitations.isPending || invitations.data?.length === 0)) {
@@ -235,6 +238,7 @@ function Invitations({ homeId }: { homeId: string }) {
                 label={text('homes.invitation.revoke')}
                 accessibilityLabel={text('homes.invitation.revoke.which', which)}
                 busy={revoke.isPending && revoke.variables === invitation.id}
+                disabled={offline}
                 onPress={() =>
                   revoke.mutate(invitation.id, {
                     onSuccess: () => haptic('success'),
@@ -262,12 +266,19 @@ function Invitations({ homeId }: { homeId: string }) {
  */
 function Unread({ error, busy, onRetry }: { error: Error; busy?: boolean; onRetry: () => void }) {
   const text = useText();
+  const offline = useOffline();
   return (
     <View style={styles.section}>
       <Notice role="alert" ink="danger">
         {text(failureMessage(error))}
       </Notice>
-      <Button variant="secondary" label={text('homes.retry')} busy={busy} onPress={onRetry} />
+      <Button
+        variant="secondary"
+        label={text('homes.retry')}
+        busy={busy}
+        onPress={onRetry}
+        disabled={offline}
+      />
     </View>
   );
 }

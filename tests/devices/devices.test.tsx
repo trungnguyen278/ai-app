@@ -17,7 +17,15 @@ import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
-import { Later, OnCommit, outsideAct, renderScreen, type Opening } from '../render';
+import {
+  goOffline,
+  goOnline,
+  Later,
+  OnCommit,
+  outsideAct,
+  renderScreen,
+  type Opening,
+} from '../render';
 import {
   CANNOT_SERVE,
   failing,
@@ -488,6 +496,25 @@ describe('renaming', () => {
     await waitFor(async () => expect((await at.device(bi.id)).name).toBe('Bi Bo'));
   });
 
+  test('offline, Save and Remove are faint, and the keyboard saves nothing; the name typed stays', async () => {
+    const at = await household();
+    const bi = await at.add('Bi');
+    const queries = newQueryClient(runtimeSettings().queries);
+    await look(at, 'linh', bi.id, { queries });
+    await fireEvent.changeText(screen.getByTestId('device-name'), 'Bi Bo');
+    await goOffline();
+    expect(screen.getByRole('button', { name: SAVE })).toBeDisabled();
+    expect(screen.getByRole('button', { name: REMOVE })).toBeDisabled();
+    await fireEvent(screen.getByTestId('device-name'), 'submitEditing');
+    expect(queries.getMutationCache().getAll()).toEqual([]);
+    expect(screen.getByDisplayValue('Bi Bo')).toBeOnTheScreen();
+    await goOnline();
+    expect(screen.getByRole('button', { name: REMOVE })).toBeEnabled();
+    await fireEvent(screen.getByTestId('device-name'), 'submitEditing');
+    await waitFor(() => expect(screen.queryByRole('button', { name: SAVE })).toBeNull());
+    expect((await at.device(bi.id)).name).toBe('Bi Bo');
+  });
+
   test('needs a name, of up to 100 characters', async () => {
     const at = await household();
     const bi = await at.add('Bi');
@@ -702,10 +729,34 @@ describe('a read that fails', () => {
     expect(screen.queryByText(OUTDATED)).toBeNull();
     // The rest of the home is there, and adding a device too.
     expect(screen.getByRole('button', { name: 'Add a device' })).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
     down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Bi')).toBeOnTheScreen();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test("of a device's page, before anything: why, and Try again, faint while the phone is offline", async () => {
+    const at = await household();
+    const bi = await at.add('Bi');
+    const { down, transport } = failing(at.cloud);
+    down.add('devices');
+    await renderScreen(
+      <Account transport={transport} secrets={at.sessions.linh} queries={untried()}>
+        <DeviceScreen homeId={at.home.id} deviceId={bi.id} />
+      </Account>,
+    );
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
+    down.clear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('header', { name: 'About this device' })).toBeOnTheScreen();
   });
 
   test('every read of the home failing at once: all it shows stays, under one notice', async () => {

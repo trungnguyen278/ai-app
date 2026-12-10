@@ -7,7 +7,7 @@ import { failureMessage, Refused } from '@/src/shared/cloud';
 import { Button, haptic, Notice, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useOffline } from '@/src/shared/queries';
 
 import { HOMES_READ } from '../domain/keys';
 import { useAddProfile } from '../services/homes';
@@ -24,10 +24,13 @@ export function AddProfileScreen({ homeId }: { homeId: string }) {
 function AddProfile({ home }: { home: App.Home }) {
   const text = useText();
   const add = useAddProfile(home.id);
+  const offline = useOffline();
   const [name, setName] = useState('');
   const [fault, setFault] = useState<string>();
 
   function submit() {
+    // The keyboard's key too, as the button: a change only asks the cloud.
+    if (offline) return;
     const chosen = name.trim();
     if (!accepts('name', chosen)) {
       haptic('error');
@@ -66,7 +69,12 @@ function AddProfile({ home }: { home: App.Home }) {
         onSubmitEditing={submit}
         disabled={add.isPending}
       />
-      <Button label={text('homes.profile.submit')} onPress={submit} busy={add.isPending} />
+      <Button
+        label={text('homes.profile.submit')}
+        onPress={submit}
+        busy={add.isPending}
+        disabled={offline}
+      />
       {failure !== undefined && (
         <Notice role="alert" ink="danger">
           {failure}

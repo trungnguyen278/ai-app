@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated, useReadSinceOpened } from '@/src/shared/queries';
+import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
 
 import { HOMES_READ, membersOf } from '../domain/keys';
 import { demotes, GIVEN_ROLES, hasAccount, roleOf, type GivenRole } from '../domain/people';
@@ -40,6 +40,7 @@ export function PersonScreen({ homeId, memberId }: { homeId: string; memberId: s
 
 function Person({ home, memberId }: { home: App.Home; memberId: string }) {
   const text = useText();
+  const offline = useOffline();
   const members = useMembers(home.id);
   const member = members.data?.find((each) => each.id === memberId);
   const readSince = useReadSinceOpened(
@@ -76,6 +77,7 @@ function Person({ home, memberId }: { home: App.Home; memberId: string }) {
           label={text('homes.retry')}
           busy={members.isFetching}
           onPress={() => void members.refetch()}
+          disabled={offline}
         />
       </Screen>
     );
@@ -95,6 +97,7 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
   const text = useText();
   const update = useUpdateMember(home.id);
   const remove = useRemoveMember(home.id);
+  const offline = useOffline();
   const [typed, setTyped] = useState<string>();
   const [fault, setFault] = useState<string>();
   const renamable = mayRename(home.role, member);
@@ -118,6 +121,8 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
   }));
 
   function save() {
+    // The keyboard's key too, as the button: a change only asks the cloud.
+    if (offline) return;
     const chosen = name.trim();
     if (!accepts('name', chosen)) {
       haptic('error');
@@ -239,7 +244,7 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
           label={text('homes.person.save')}
           onPress={save}
           busy={renaming}
-          disabled={choosing !== undefined}
+          disabled={offline || choosing !== undefined}
         />
       )}
       {nameFailure !== undefined && (
@@ -256,7 +261,7 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
             value={choosing ?? role}
             onChange={choose}
             busy={choosing !== undefined}
-            disabled={renaming || remove.isPending}
+            disabled={offline || renaming || remove.isPending}
           />
           {roleFailure !== undefined && (
             <Notice role="alert" ink="danger">
@@ -281,6 +286,7 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
           label={text('homes.person.remove')}
           onPress={removeThem}
           busy={remove.isPending}
+          disabled={offline}
         />
       )}
       {member.current && mayLeave(home.role) && (
@@ -289,6 +295,7 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
           label={text('homes.person.leave')}
           onPress={leave}
           busy={remove.isPending}
+          disabled={offline}
         />
       )}
     </Screen>

@@ -20,7 +20,7 @@ import {
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
-import { Outdated, useReadSinceOpened } from '@/src/shared/queries';
+import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
 
 import { devicesOf } from '../domain/keys';
 import { kindOf } from '../domain/kinds';
@@ -60,6 +60,7 @@ export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: s
 
 function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   const text = useText();
+  const offline = useOffline();
   const { update_poll, follow_after_request } = runtimeSettings().devices;
   const [later, tell] = useLater(follow_after_request);
   const devices = useDevices(home.id, {
@@ -108,6 +109,7 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
           label={text('devices.retry')}
           busy={devices.isFetching}
           onPress={() => void devices.refetch()}
+          disabled={offline}
         />
       </Screen>
     );
@@ -199,11 +201,14 @@ function DeviceView({
 function NameField({ homeId, device, name }: { homeId: string; device: Renamable; name: string }) {
   const text = useText();
   const rename = useRenameDevice(homeId);
+  const offline = useOffline();
   const [typed, setTyped] = useState<string>();
   const [fault, setFault] = useState<string>();
   const changed = typed !== undefined && typed.trim() !== name;
 
   function save() {
+    // The keyboard's key too, as the button: a change only asks the cloud.
+    if (offline) return;
     const chosen = (typed ?? name).trim();
     if (!accepts('name', chosen)) {
       haptic('error');
@@ -238,7 +243,12 @@ function NameField({ homeId, device, name }: { homeId: string; device: Renamable
         disabled={rename.isPending}
       />
       {changed && (
-        <Button label={text('devices.device.save')} onPress={save} busy={rename.isPending} />
+        <Button
+          label={text('devices.device.save')}
+          onPress={save}
+          busy={rename.isPending}
+          disabled={offline}
+        />
       )}
       {rename.isError && (
         <Notice role="alert" ink="danger">
@@ -288,6 +298,7 @@ function About({ device }: { device: App.Device }) {
 function Remove({ home, device, name }: { home: App.Home; device: App.Device; name: string }) {
   const text = useText();
   const remove = useRemoveDevice(home.id);
+  const offline = useOffline();
 
   function confirm() {
     Alert.alert(
@@ -323,6 +334,7 @@ function Remove({ home, device, name }: { home: App.Home; device: App.Device; na
         label={text('devices.device.remove')}
         onPress={confirm}
         busy={remove.isPending}
+        disabled={offline}
       />
     </View>
   );

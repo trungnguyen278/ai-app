@@ -2,6 +2,8 @@
 // Every test starts in Reanimated's test mode, with Skia's stand-in (mocks/skia.tsx), Node's
 // crypto for the phone's, and the settings that a build of the development app has
 // (app.config.ts puts them in Expo's `extra`).
+import { focusManager, onlineManager } from '@tanstack/react-query';
+import { cleanup } from '@testing-library/react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { setUpTests } from 'react-native-reanimated';
 
@@ -55,6 +57,14 @@ jest.mock('@/src/shared/queries', () => {
 });
 
 setUpTests();
+
+// Every test starts with the phone online and the app in front, whatever the one before left:
+// once its screens are gone, so that none of them hears the change.
+afterEach(async () => {
+  await cleanup();
+  onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
+});
 
 // The tests run as a build of the development app, not as Expo Go: its own links start with its
 // scheme (expo-linking's createURL). Its settings are the development app's, but for the

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Renders a screen as the app does: with a catalog, the design system and the phone's safe area.
-import { render } from '@testing-library/react-native';
+import { onlineManager } from '@tanstack/react-query';
+import { act, render } from '@testing-library/react-native';
 import {
   useEffect,
   useImperativeHandle,
@@ -13,6 +14,7 @@ import {
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Catalog, CatalogProvider, CATALOGS } from '@/src/shared/catalog';
+import { runtimeSettings } from '@/src/shared/config';
 import { DesignProvider, useDesign, type Design } from '@/src/shared/design';
 
 // A phone's screen, with bars at the top and the bottom.
@@ -49,6 +51,27 @@ export function renderScreen(screen: ReactElement, languages: string[] = ['en'])
     );
   }
   return render(screen, { wrapper: App });
+}
+
+/**
+ * Takes the phone offline for as long as the strip that says so waits, on Jest's clock, so that a
+ * screen under the app's `OfflineStrip` shows it; the clock is the machine's again after.
+ */
+export async function goOffline() {
+  jest.useFakeTimers();
+  try {
+    await act(async () => onlineManager.setOnline(false));
+    await act(async () => {
+      jest.advanceTimersByTime(runtimeSettings().offline_notice.delay * 1000);
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
+/** Brings the phone back online. */
+export async function goOnline() {
+  await act(async () => onlineManager.setOnline(true));
 }
 
 /** The design's state, with what changes it, as the screen rendered last saw it. */

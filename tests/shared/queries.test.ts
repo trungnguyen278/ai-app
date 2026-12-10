@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The cache of what the cloud answers: only silence, or a cloud that cannot serve, is tried
 // again, as often as the configuration says; changes never are.
-import { QueryClientProvider } from '@tanstack/react-query';
+import { MutationObserver, onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react-native';
 import { createElement, type ReactNode } from 'react';
 
@@ -33,6 +33,15 @@ test('reads stay fresh for the configured time, and changes are never sent again
   const defaults = newQueryClient(queries).getDefaultOptions();
   expect(defaults.queries?.staleTime).toBe(queries.stale_time * 1000);
   expect(defaults.mutations?.retry).toBe(false);
+});
+
+test('a change is sent as it is asked, offline too, never held for later', async () => {
+  onlineManager.setOnline(false);
+  const sent = jest.fn(async () => 'sent');
+  const change = new MutationObserver(newQueryClient(queries), { mutationFn: sent });
+  await expect(change.mutate()).resolves.toBe('sent');
+  expect(sent).toHaveBeenCalledTimes(1);
+  expect(change.getCurrentResult().isPaused).toBe(false);
 });
 
 test('a read since a page opened, over no read under way: any later success, a clock set back included', async () => {

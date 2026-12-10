@@ -16,6 +16,7 @@ import {
   Text,
 } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
+import { useOffline } from '@/src/shared/queries';
 
 import { kindOf } from '../domain/kinds';
 import { unknownOutcome, type Outcome } from '../domain/later';
@@ -94,6 +95,7 @@ export function Updates({
   onLater?: (outcome: Outcome) => void;
 }) {
   const text = useText();
+  const offline = useOffline();
   const request = useUpdateRequest(home.id, device.id);
   const { update } = device;
   if (!updatesItself(update)) return null;
@@ -149,7 +151,9 @@ export function Updates({
           )}
           value={switching ?? update.automatic}
           onChange={(automatic) => ask({ action: 'configure', changes: { automatic } })}
-          disabled={!offer.configure || (pending !== undefined && switching === undefined)}
+          disabled={
+            offline || !offer.configure || (pending !== undefined && switching === undefined)
+          }
           busy={switching !== undefined}
         />
       )}
@@ -194,6 +198,7 @@ function Status({
   checking,
 }: Asking & { update: App.UpdateState; checking: boolean }) {
   const text = useText();
+  const offline = useOffline();
   const { install, available, notes } = update;
   const { install: offered, cancel } = offer;
   const other = available !== undefined && install?.version !== available;
@@ -222,7 +227,7 @@ function Status({
           label={text('devices.update.cancel')}
           onPress={() => ask({ action: 'cancel', version: cancel })}
           busy={pending?.action === 'cancel'}
-          disabled={pending !== undefined && pending.action !== 'cancel'}
+          disabled={offline || (pending !== undefined && pending.action !== 'cancel')}
         />
       )}
       {notes !== undefined && available !== undefined && (
@@ -244,7 +249,7 @@ function Status({
             }
             onPress={() => ask({ action: 'install', version: offered })}
             busy={pending?.action === 'install'}
-            disabled={pending !== undefined && pending.action !== 'install'}
+            disabled={offline || (pending !== undefined && pending.action !== 'install')}
           />
           <Text variant="caption" ink="textMuted">
             {text('devices.update.install.hint', { name })}
@@ -320,6 +325,7 @@ function Channel({
   ask,
 }: Asking & { update: App.UpdateState; channel: string }) {
   const text = useText();
+  const offline = useOffline();
   const label = (code: string) => {
     const known = channelName(code);
     return known === undefined ? code : text(`devices.update.channel.${known}`);
@@ -371,7 +377,7 @@ function Channel({
         value={choosing ?? channel}
         onChange={choose}
         busy={choosing !== undefined}
-        disabled={pending !== undefined && choosing === undefined}
+        disabled={offline || (pending !== undefined && choosing === undefined)}
       />
       <Text variant="caption" ink="textMuted">
         {text('devices.update.channel.leave', { name })}

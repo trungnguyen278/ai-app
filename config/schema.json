@@ -3,7 +3,17 @@
   "title": "The app's configuration, once merged (config/base.toml)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["app", "studio", "sign_in", "session", "queries", "setup", "devices", "cloud"],
+  "required": [
+    "app",
+    "studio",
+    "sign_in",
+    "session",
+    "queries",
+    "offline_notice",
+    "setup",
+    "devices",
+    "cloud"
+  ],
   "properties": {
     "sign_in": {
       "type": "object",
@@ -34,6 +44,15 @@
       "properties": {
         "retries": { "type": "integer", "minimum": 0 },
         "stale_time": { "type": "number", "minimum": 0 }
+      }
+    },
+    "offline_notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["delay", "back_online"],
+      "properties": {
+        "delay": { "type": "number", "exclusiveMinimum": 0 },
+        "back_online": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "setup": {
