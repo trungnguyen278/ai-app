@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // The cache of what the cloud answers: only silence, or a cloud that cannot serve, is tried
 // again, as often as the configuration says; changes never are.
-import { renderHook } from '@testing-library/react-native';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook } from '@testing-library/react-native';
+import { createElement, type ReactNode } from 'react';
 
 import { loadSettings } from '@/app.config';
 import { Refused, SignedOut, Unavailable, Unreachable } from '@/src/shared/cloud';
-import { newQueryClient, retries, useReadSince } from '@/src/shared/queries';
+import { newQueryClient, retries, useReadSinceOpened } from '@/src/shared/queries';
 import { ProtocolError } from '@/src/shared/protocols';
 
 const { queries } = loadSettings('development');
@@ -33,11 +35,17 @@ test('reads stay fresh for the configured time, and changes are never sent again
   expect(defaults.mutations?.retry).toBe(false);
 });
 
-test('a read since a moment: any later success, a clock set back included', async () => {
+test('a read since a page opened, over no read under way: any later success, a clock set back included', async () => {
+  const client = newQueryClient(queries);
+  const refetch = jest.fn(() => Promise.resolve());
   const { result, rerender } = await renderHook(
     ({ at, subject }: { at: number; subject: string }) =>
-      useReadSince({ dataUpdatedAt: at }, subject),
-    { initialProps: { at: 100, subject: 'a' } },
+      useReadSinceOpened({ dataUpdatedAt: at, refetch }, subject, false, ['list']),
+    {
+      initialProps: { at: 100, subject: 'a' },
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    },
   );
   expect(result.current).toBe(false);
   // A read that fails leaves the time of the last success.
@@ -51,17 +59,33 @@ test('a read since a moment: any later success, a clock set back included', asyn
   // The phone's clock set back: a later read, though its time is earlier.
   await rerender({ at: 250, subject: 'b' });
   expect(result.current).toBe(true);
+  // A list that holds its subject needs no read of its own.
+  expect(refetch).not.toHaveBeenCalled();
 });
 
-test('a read since a deadline passed: none before it counts, nor the list it found', async () => {
+test('a mark taken for an earlier opening is not taken for a later one, of the same subject too', async () => {
+  const client = newQueryClient(queries);
+  // A read under way as each opening renders, which the page drops, slow to settle.
+  void client.prefetchQuery({ queryKey: ['list'], queryFn: () => new Promise<never>(() => {}) });
+  const dropping: (() => void)[] = [];
+  jest
+    .spyOn(client, 'cancelQueries')
+    .mockImplementation(() => new Promise<void>((settle) => dropping.push(settle)));
+  const refetch = jest.fn(() => Promise.resolve());
   const { result, rerender } = await renderHook(
-    ({ at, passed }: { at: number; passed: boolean }) =>
-      useReadSince({ dataUpdatedAt: at }, passed),
-    { initialProps: { at: 100, passed: false } },
+    ({ subject }: { subject: string }) =>
+      useReadSinceOpened({ dataUpdatedAt: 100, refetch }, subject, false, ['list']),
+    {
+      initialProps: { subject: 'a' },
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    },
   );
-  await rerender({ at: 200, passed: false });
-  await rerender({ at: 200, passed: true });
+  await rerender({ subject: 'b' });
+  await rerender({ subject: 'a' });
+  expect(dropping).toHaveLength(3);
+  // The first opening's drop settles: the list's last read then is no mark of the opening now.
+  await act(async () => dropping[0]?.());
   expect(result.current).toBe(false);
-  await rerender({ at: 300, passed: true });
-  expect(result.current).toBe(true);
+  client.clear();
 });

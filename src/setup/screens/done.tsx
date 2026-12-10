@@ -14,7 +14,7 @@ import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { accepts, type App } from '@/src/shared/protocols';
 import { goBack } from '@/src/shared/navigation';
-import { Outdated, useLoadingError, useReadSince } from '@/src/shared/queries';
+import { Outdated, readAnew, useLoadingError } from '@/src/shared/queries';
 
 import { shownSsid } from '../domain/wifi';
 import type { NetworkStatus } from '../services/session';
@@ -31,19 +31,18 @@ export function Added({
 }) {
   const queries = useQueryClient();
   // What "Ready" says of the device, that it is online, late or gone, comes from a read of the
-  // home's devices that ended since set-up added it, the moment the cloud had registered it, so
-  // the name page's read counts: from Ready's opening, the page would wait for a read of its own
-  // after the name page's had shown the device online. A list read before, such as the one the
-  // home's page left, lacks a new device, and holds one set up again as it was then.
-  const sinceAdded = useReadSince(useDevices(home.id), device.id);
-  // A read under way may have begun before the registration: it is dropped, and the devices are
-  // read again, so that a read that ends since began since. TanStack Query drops a read under way
-  // for `invalidateQueries` only in a query with data (@tanstack/query-core 5.105.3, `fetch`'s
-  // `cancelRefetch`), hence `cancelQueries` first.
+  // home's devices sent since set-up added it, the moment the cloud had registered it and this
+  // page opened, so the name page's read counts: from Ready's opening, the page would wait for a
+  // read of its own after the name page's had shown the device online. A list read before, such
+  // as the one the home's page left, lacks a new device, and holds one set up again as it was
+  // then. A read under way may have been sent before the registration: it is dropped, the list's
+  // last read marked, and the devices read again (`readAnew`).
+  const devices = useDevices(home.id);
+  const [registered, mark] = useState<{ read: number }>();
   useEffect(() => {
-    const queryKey = devicesOf(home.id);
-    void queries.cancelQueries({ queryKey }).then(() => queries.invalidateQueries({ queryKey }));
+    void readAnew(queries, devicesOf(home.id), (read) => mark({ read }));
   }, [queries, home.id]);
+  const sinceAdded = registered !== undefined && devices.dataUpdatedAt !== registered.read;
   // The device as the name page left it: renamed, as the cloud answered the rename.
   const [named, setNamed] = useState<{ device: App.Device }>();
   if (named) {
@@ -178,18 +177,13 @@ function Ready({
   const queries = useQueryClient();
   // Late once a read sent after the deadline shows the device offline: a read paused, or failing,
   // since then tells nothing of it. At the deadline, a read under way was sent before it, as the
-  // device was then: it is dropped, the list's last read marked as the cache holds it, and the
-  // devices read again, as for the device added. Any read that ends since the mark was sent after
-  // the deadline, however soon it ends, even before the page renders the mark.
+  // device was then: it is dropped, the list's last read marked, and the devices read again, as
+  // for the device added (`readAnew`).
   const [deadline, setDeadline] = useState<{ read: number }>();
   useEffect(() => {
     if (online) return;
     const timer = setTimeout(() => {
-      const queryKey = devicesOf(home.id);
-      void queries.cancelQueries({ queryKey }).then(() => {
-        setDeadline({ read: queries.getQueryState(queryKey)?.dataUpdatedAt ?? 0 });
-        return queries.invalidateQueries({ queryKey });
-      });
+      void readAnew(queries, devicesOf(home.id), (read) => setDeadline({ read }));
     }, online_timeout * 1000);
     return () => clearTimeout(timer);
   }, [online, online_timeout, queries, home.id]);
