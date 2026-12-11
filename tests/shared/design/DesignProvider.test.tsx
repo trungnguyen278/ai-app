@@ -22,7 +22,9 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 }));
 jest.mock('expo-system-ui', () => ({ setBackgroundColorAsync: jest.fn(async () => {}) }));
 const mockReducedAtStart = jest.fn(() => false);
+// `__esModule`, which the spread drops: without it, `Screen`'s default import takes the whole module.
 jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
   ...jest.requireActual('react-native-reanimated'),
   useReducedMotion: () => mockReducedAtStart(),
 }));

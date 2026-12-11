@@ -12,7 +12,7 @@ import { CatalogProvider, phoneCatalog } from '@/src/shared/catalog';
 import { cloudTransport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { DesignProvider, FONT_FILES } from '@/src/shared/design';
-import { followTheApp, newQueryClient } from '@/src/shared/queries';
+import { followTheApp, newQueryClient, OfflineStrip } from '@/src/shared/queries';
 
 // The splash screen stays until the fonts are in and the session is known, then fades. Expo Go
 // keeps its own splash screen, whose options the app cannot set.
@@ -23,8 +23,9 @@ if (!isRunningInExpoGo()) {
 
 /**
  * The app's root: every screen gets the cloud's cache, the session, the radio that finds devices
- * in set-up, the texts of the phone's languages and the theme. The radio's simulated devices reach
- * the cloud the session talks to, when it is the simulated one.
+ * in set-up, the texts of the phone's languages, the theme, and the strip that says that the
+ * phone is offline (ADR-0009). The radio's simulated devices reach the cloud the session talks
+ * to, when it is the simulated one.
  */
 export default function RootLayout() {
   const catalog = useMemo(() => phoneCatalog(), []);
@@ -50,7 +51,9 @@ export default function RootLayout() {
         <RadioProvider radio={radio}>
           <CatalogProvider catalog={catalog}>
             <DesignProvider>
-              <Routes />
+              <OfflineStrip settings={runtimeSettings().offline_notice}>
+                <Routes />
+              </OfflineStrip>
             </DesignProvider>
           </CatalogProvider>
         </RadioProvider>

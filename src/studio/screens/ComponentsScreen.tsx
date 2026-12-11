@@ -13,6 +13,8 @@ import {
   QrCode,
   Screen,
   SPACE,
+  Strip,
+  StripProvider,
   Switch,
   Text,
   TextField,
@@ -26,7 +28,8 @@ type Speaking = (typeof SPEAKING)[number];
 /**
  * The components, to press and feel: buttons of every weight and state, rows, fields, choices,
  * which the button that starts and stops waiting makes busy too, notices for screen readers to
- * say, and a QR code, for another phone to read.
+ * say, the strip at the top of every page with what it says while the phone is offline and once
+ * it is back, and a QR code, for another phone to read.
  */
 export function ComponentsScreen() {
   const text = useText();
@@ -37,6 +40,7 @@ export function ComponentsScreen() {
   // A failure that says one thing, then another; and news.
   const [failure, setFailure] = useState<'first' | 'second'>();
   const [news, setNews] = useState(false);
+  const [strip, setStrip] = useState<'offline' | 'back_online'>();
   const [quiet, setQuiet] = useState(true);
   const [percent, setPercent] = useState(PROGRESS_STEP);
   const nothing = () => {};
@@ -177,6 +181,28 @@ export function ComponentsScreen() {
               {text('studio.components.notice.status')}
             </Notice>
           )}
+        </View>
+      </Section>
+      <Section title={text('studio.components.strip')}>
+        <StripProvider text={strip === undefined ? undefined : text(`queries.${strip}`)}>
+          <Strip />
+        </StripProvider>
+        <View style={styles.buttons}>
+          <Button
+            variant="secondary"
+            label={text('studio.components.strip.offline')}
+            onPress={() => setStrip('offline')}
+          />
+          <Button
+            variant="secondary"
+            label={text('studio.components.strip.back')}
+            onPress={() => setStrip('back_online')}
+          />
+          <Button
+            variant="plain"
+            label={text('studio.components.strip.hide')}
+            onPress={() => setStrip(undefined)}
+          />
         </View>
       </Section>
       <Section title={text('studio.components.code')}>

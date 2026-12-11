@@ -24,7 +24,7 @@ import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
-import { renderScreen } from '../render';
+import { goOffline, goOnline, renderScreen } from '../render';
 import { HELLO, Robot } from '../shared/cloud/robot';
 import { NOTES, Session, stable, UPDATE, UPDATING } from '../shared/cloud/updating';
 
@@ -437,6 +437,39 @@ describe('the requests', () => {
       { type: 'update.install', version: '0.8.0' },
       { type: 'update.cancel', version: '0.8.0' },
     ]);
+  });
+
+  test('offline, every request is faint: automatic updates, the channels, and Install now', async () => {
+    const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } });
+    await look(bi);
+    const requests = () => [
+      screen.getByRole('switch', { name: 'Automatic updates' }),
+      screen.getByRole('radio', { name: /^Beta/ }),
+      screen.getByRole('button', INSTALL),
+    ];
+    await goOffline();
+    for (const request of requests()) expect(request).toBeDisabled();
+    await goOnline();
+    await waitFor(() => {
+      for (const request of requests()) expect(request).toBeEnabled();
+    });
+  });
+
+  test('offline, Cancel and a failed install’s Try again are faint', async () => {
+    const waiting = { version: '0.8.0', state: 'waiting', waiting_for: 'idle' };
+    const failed = { version: '0.8.0', state: 'failed', error: 'rolled_back' };
+    for (const [install, button] of [
+      [waiting, CANCEL],
+      [failed, { name: 'Try again' }],
+    ] as const) {
+      const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0', install } });
+      await look(bi);
+      await goOffline();
+      expect(screen.getByRole('button', button)).toBeDisabled();
+      await goOnline();
+      await waitFor(() => expect(screen.getByRole('button', button)).toBeEnabled());
+      await screen.unmount();
+    }
   });
 
   test('a failed install is tried again; another version waiting is replaced', async () => {

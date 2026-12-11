@@ -31,6 +31,8 @@ export { Screen } from './components/Screen';
 export type { ScreenProps } from './components/Screen';
 export { Skeleton } from './components/Skeleton';
 export type { SkeletonProps } from './components/Skeleton';
+export { Strip, StripProvider } from './components/Strip';
+export type { StripProviderProps } from './components/Strip';
 export { Switch } from './components/Switch';
 export type { SwitchProps } from './components/Switch';
 export { Text } from './components/Text';

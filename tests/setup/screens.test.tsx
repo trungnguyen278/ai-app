@@ -21,7 +21,15 @@ import { Added } from '@/src/setup/screens/done';
 
 import { Account, signedIn } from '../account/render';
 import { camera, resetCamera } from '../mocks/camera';
-import { Later, OnCommit, outsideAct, renderScreen, type Opening } from '../render';
+import {
+  goOffline,
+  goOnline,
+  Later,
+  OnCommit,
+  outsideAct,
+  renderScreen,
+  type Opening,
+} from '../render';
 import {
   CANNOT_SERVE,
   failing,
@@ -721,6 +729,11 @@ describe('when something goes wrong', () => {
     expect(screen.queryByText(LATE, UNMARKED)).toBeNull();
     expect(screen.getByRole('alert', { name: CANNOT_SERVE })).toBeOnTheScreen();
     jest.useRealTimers();
+    // Its Try again is faint while the phone is offline, as every page's is.
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
     cloud.down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(CANNOT_SERVE)).toBeNull());

@@ -19,6 +19,7 @@ import {
   type FieldInput,
 } from '@/src/shared/design';
 import { accepts } from '@/src/shared/protocols';
+import { useOffline } from '@/src/shared/queries';
 
 import { useSession } from '../AccountProvider';
 import { developmentProvider } from '../adapters/development';
@@ -77,8 +78,11 @@ function DevelopmentSignIn() {
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
   const emailField = useRef<FieldInput>(null);
+  const offline = useOffline();
 
   async function submit() {
+    // The keyboard's key too, as the button: signing in only asks the cloud.
+    if (offline) return;
     const displayName = name.trim();
     const address = email.trim();
     const found = {
@@ -135,7 +139,7 @@ function DevelopmentSignIn() {
         onSubmitEditing={submit}
         disabled={busy}
       />
-      <Button label={text('sign_in.submit')} onPress={submit} busy={busy} />
+      <Button label={text('sign_in.submit')} onPress={submit} busy={busy} disabled={offline} />
       {failure !== undefined && (
         <Notice role="alert" ink="danger" style={styles.centred}>
           {failure}

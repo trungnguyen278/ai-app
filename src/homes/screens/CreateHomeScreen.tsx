@@ -8,6 +8,7 @@ import { usePlainText, useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { Button, haptic, Notice, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { accepts } from '@/src/shared/protocols';
+import { useOffline } from '@/src/shared/queries';
 
 import { phoneLanguages, phoneTimeZone } from '../domain/defaults';
 import { useCreateHome } from '../services/homes';
@@ -20,6 +21,7 @@ export function CreateHomeScreen() {
   const text = useText();
   // The default name becomes the home's, so it carries no invisible marks.
   const plain = usePlainText();
+  const offline = useOffline();
   const person = usePerson();
   const create = useCreateHome();
   const [timeZone] = useState(phoneTimeZone);
@@ -31,6 +33,8 @@ export function CreateHomeScreen() {
     typed ?? (ownName === undefined ? '' : plain('homes.new.name.default', { name: ownName }));
 
   function submit() {
+    // The keyboard's key too, as the button: a change only asks the cloud.
+    if (offline) return;
     const chosen = name.trim();
     if (!accepts('name', chosen)) {
       haptic('error');
@@ -81,7 +85,12 @@ export function CreateHomeScreen() {
           {text('homes.new.from_phone')}
         </Text>
       </View>
-      <Button label={text('homes.new.submit')} onPress={submit} busy={create.isPending} />
+      <Button
+        label={text('homes.new.submit')}
+        onPress={submit}
+        busy={create.isPending}
+        disabled={offline}
+      />
       {failure !== undefined && (
         <Notice role="alert" ink="danger">
           {failure}

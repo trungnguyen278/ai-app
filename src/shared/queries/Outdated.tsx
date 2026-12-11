@@ -7,6 +7,8 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, SPACE, Text } from '@/src/shared/design';
 
+import { usePhoneNotice } from './offline';
+
 /** A screen whose reads failed in the background: why, whether one is under way, and reading again. */
 type Outdatedness = { error: Error; busy: boolean; refresh: () => void };
 
@@ -49,12 +51,15 @@ function useOutdated(reads: readonly QueryFilters[]): Outdatedness | undefined {
  * be out of date, why, and a way to read it all again at once. The screen keeps its content,
  * with "a little background error indicator", as TanStack Query's maintainer advises (TkDodo,
  * "Status Checks in React Query"): one for the whole screen, whichever of its `reads` failed,
- * that goes with the next read of each that succeeds. Nothing while none failed.
+ * that goes with the next read of each that succeeds. Nothing while none failed, nor while the
+ * strip shows (ADR-0009, decisions 2 and 7): offline, it says it all, and Refresh could not read;
+ * back online, the reads go again meanwhile.
  */
 export function Outdated({ reads }: { reads: readonly QueryFilters[] }) {
   const text = useText();
   const outdated = useOutdated(reads);
-  if (outdated === undefined) return null;
+  const strip = usePhoneNotice();
+  if (outdated === undefined || strip !== 'none') return null;
   return (
     <View style={styles.section}>
       <View style={styles.fact}>

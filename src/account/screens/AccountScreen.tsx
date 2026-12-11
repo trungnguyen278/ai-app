@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
-import { Outdated } from '@/src/shared/queries';
+import { Outdated, useOffline } from '@/src/shared/queries';
 
 import { usePerson, useSession } from '../AccountProvider';
 import { ACCOUNT } from '../domain/keys';
@@ -16,6 +16,7 @@ export function AccountScreen() {
   const { session } = useSession();
   const account = usePerson();
   const [leaving, setLeaving] = useState(false);
+  const offline = useOffline();
   return (
     <Screen scroll style={styles.page}>
       <Outdated reads={[{ queryKey: ACCOUNT }]} />
@@ -34,6 +35,7 @@ export function AccountScreen() {
             variant="secondary"
             label={text('account.retry')}
             onPress={() => void account.refetch()}
+            disabled={offline}
           />
         </View>
       ) : (

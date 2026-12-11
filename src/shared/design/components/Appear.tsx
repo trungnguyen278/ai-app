@@ -53,6 +53,15 @@ const REFLOW = LinearTransition.duration(DURATION.change)
   .reduceMotion(ReduceMotion.Never);
 const REFLOW_REDUCED = FadingTransition.duration(DURATION.fade).reduceMotion(ReduceMotion.Never);
 
+/**
+ * How a view moves aside as something near it enters or leaves, as an `Appear`'s neighbours do:
+ * a page's content as the strip above it comes and goes, for one. Reanimated's layout transition.
+ */
+export function useReflow() {
+  const { reduced } = useMotion();
+  return reduced ? REFLOW_REDUCED : REFLOW;
+}
+
 export interface AppearProps {
   children: ReactNode;
   /** Its place among things entering together: each enters a little after the one before. */
@@ -72,13 +81,9 @@ export function Appear({ children, index = 0, style }: AppearProps) {
     [reduced, index],
   );
   const exiting = useMemo(() => keyframe(exitFrames(reduced)), [reduced]);
+  const layout = useReflow();
   return (
-    <Animated.View
-      entering={entering}
-      exiting={exiting}
-      layout={reduced ? REFLOW_REDUCED : REFLOW}
-      style={style}
-    >
+    <Animated.View entering={entering} exiting={exiting} layout={layout} style={style}>
       {children}
     </Animated.View>
   );

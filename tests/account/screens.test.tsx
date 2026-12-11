@@ -17,7 +17,7 @@ import { Catalog, CatalogProvider, CATALOGS } from '@/src/shared/catalog';
 import { DesignProvider, Text } from '@/src/shared/design';
 import { newQueryClient } from '@/src/shared/queries';
 
-import { renderScreen } from '../render';
+import { goOffline, goOnline, renderScreen } from '../render';
 import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 import { Account, signedIn, Status } from './render';
 
@@ -69,6 +69,27 @@ describe('signing in', () => {
     await fireEvent.changeText(screen.getByTestId('sign-in-email'), ' linh@example.com ');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
     await status('signedIn');
+  });
+
+  test('offline, Sign in is faint and the keyboard sends nothing; what was typed stays', async () => {
+    const send = jest.fn(unreachable.send);
+    await renderScreen(
+      <Account transport={{ send }}>
+        <SignInScreen />
+      </Account>,
+    );
+    await fireEvent.changeText(await screen.findByTestId('sign-in-name'), 'Linh');
+    await fireEvent.changeText(screen.getByTestId('sign-in-email'), 'linh@example.com');
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    await fireEvent(screen.getByTestId('sign-in-email'), 'submitEditing');
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeBusy();
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sign-in-email')).toHaveDisplayValue('linh@example.com');
+    await goOnline();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await fireEvent(screen.getByTestId('sign-in-email'), 'submitEditing');
+    await waitFor(() => expect(send).toHaveBeenCalled());
   });
 
   test('says when the cloud cannot be reached, in the phone’s language', async () => {
@@ -142,6 +163,10 @@ describe('the account', () => {
         'The cloud cannot be reached. Check your connection, then try again.',
       ),
     ).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
     silent = false;
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
@@ -181,14 +206,15 @@ test('the header’s way to the account shows the first letter of the name, and 
   const catalog = new Catalog(CATALOGS, ['en'], () => {});
   await renderRouter(
     {
+      // The catalog above the account's providers, as the strip within them speaks from it.
       _layout: () => (
-        <Account transport={cloud} secrets={secrets}>
-          <CatalogProvider catalog={catalog}>
-            <DesignProvider>
+        <CatalogProvider catalog={catalog}>
+          <DesignProvider>
+            <Account transport={cloud} secrets={secrets}>
               <Slot />
-            </DesignProvider>
-          </CatalogProvider>
-        </Account>
+            </Account>
+          </DesignProvider>
+        </CatalogProvider>
       ),
       index: () => <AccountButton />,
       account: () => <Text>The account</Text>,

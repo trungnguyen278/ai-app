@@ -9,7 +9,7 @@ import { refreshTokenName } from '@/src/account/services/session';
 import { CloudClient, SignInClient, SimulatedCloud, type Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Text } from '@/src/shared/design';
-import { newQueryClient } from '@/src/shared/queries';
+import { newQueryClient, OfflineStrip } from '@/src/shared/queries';
 
 /** A simulated cloud, as the configuration has it, on the clock given or the machine's. */
 export function simulatedCloud(clock?: () => number): SimulatedCloud {
@@ -38,7 +38,10 @@ export async function signedIn(name = 'Linh', cloud = simulatedCloud()) {
   return { cloud, secrets, api };
 }
 
-/** The providers the app's root gives every screen, but for the catalog and the design. */
+/**
+ * The providers the app's root gives every screen, but for the catalog and the design: the strip
+ * that says that the phone is offline among them.
+ */
 export function Account({
   children,
   transport,
@@ -54,7 +57,7 @@ export function Account({
   return (
     <QueryClientProvider client={client}>
       <AccountProvider transport={transport} secrets={secrets ?? new MemorySecrets()}>
-        {children}
+        <OfflineStrip settings={runtimeSettings().offline_notice}>{children}</OfflineStrip>
       </AccountProvider>
     </QueryClientProvider>
   );

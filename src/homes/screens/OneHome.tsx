@@ -6,7 +6,7 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
-import { Outdated, useReadSinceOpened } from '@/src/shared/queries';
+import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
 
 import { HOMES, HOMES_READ } from '../domain/keys';
 import { useHomes } from '../services/homes';
@@ -23,6 +23,7 @@ export function OneHome({
   children: (home: App.Home) => ReactNode;
 }) {
   const text = useText();
+  const offline = useOffline();
   const homes = useHomes();
   const home = homes.data?.find((each) => each.id === homeId);
   const readSince = useReadSinceOpened(
@@ -59,6 +60,7 @@ export function OneHome({
           label={text('homes.retry')}
           busy={homes.isFetching}
           onPress={() => void homes.refetch()}
+          disabled={offline}
         />
       </Screen>
     );

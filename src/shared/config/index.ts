@@ -24,6 +24,14 @@ export interface QueriesSettings {
   stale_time: number;
 }
 
+/** The strip that says that the phone is offline (config/base.toml, [offline_notice]). */
+export interface OfflineNoticeSettings {
+  /** Seconds that the phone says it has no network, without a break, before the strip shows. */
+  delay: number;
+  /** Seconds that the strip says that the phone is back online, before it leaves. */
+  back_online: number;
+}
+
 /** How the app runs a device's set-up (config/base.toml, [setup]). */
 export interface SetupSettings {
   /** Seconds the app waits for each of a device's answers. */
@@ -85,6 +93,7 @@ export interface RuntimeSettings {
   sign_in: SignInSettings;
   session: SessionSettings;
   queries: QueriesSettings;
+  offline_notice: OfflineNoticeSettings;
   setup: SetupSettings;
   devices: DevicesSettings;
   /** How the app reaches ai-cloud (ADR-0004). */

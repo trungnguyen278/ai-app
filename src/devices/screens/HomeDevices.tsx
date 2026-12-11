@@ -7,6 +7,7 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, Press, RADIUS, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
+import { useOffline } from '@/src/shared/queries';
 
 import { started } from '../domain/updates';
 import { useDevices } from '../services/devices';
@@ -20,6 +21,7 @@ import { useDeviceNames } from './names';
 export function HomeDevices({ home }: { home: App.Home }) {
   const text = useText();
   const devices = useDevices(home.id);
+  const offline = useOffline();
   return (
     <View style={styles.section}>
       <Text variant="heading">{text('devices.title')}</Text>
@@ -36,6 +38,7 @@ export function HomeDevices({ home }: { home: App.Home }) {
             variant="secondary"
             label={text('devices.retry')}
             onPress={() => void devices.refetch()}
+            disabled={offline}
           />
         </View>
       ) : devices.data.length === 0 ? (

@@ -17,7 +17,7 @@ import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn } from '../account/render';
-import { renderScreen } from '../render';
+import { goOffline, goOnline, renderScreen } from '../render';
 import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 
 jest.mock('react-native-reanimated', () => {
@@ -123,6 +123,24 @@ describe('a new home', () => {
     await fireEvent.changeText(await screen.findByTestId('home-name'), '   ');
     await fireEvent.press(screen.getByRole('button', { name: 'Create the home' }));
     expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+  });
+
+  test('offline, Create the home is faint, and the keyboard creates nothing; the name stays', async () => {
+    const { cloud, secrets } = await signedIn('Linh');
+    const queries = newQueryClient(runtimeSettings().queries);
+    await renderScreen(
+      <Account transport={cloud} secrets={secrets} queries={queries}>
+        <CreateHomeScreen />
+      </Account>,
+    );
+    await fireEvent.changeText(await screen.findByTestId('home-name'), 'Nhà Linh');
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Create the home' })).toBeDisabled();
+    await fireEvent(screen.getByTestId('home-name'), 'submitEditing');
+    expect(queries.getMutationCache().getAll()).toEqual([]);
+    expect(screen.getByDisplayValue('Nhà Linh')).toBeOnTheScreen();
+    await goOnline();
+    expect(screen.getByRole('button', { name: 'Create the home' })).toBeEnabled();
   });
 
   test('says when the person is in as many homes as they may be', async () => {
@@ -258,6 +276,10 @@ describe('a read that fails', () => {
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.getByRole('alert')).toBeOnTheScreen();
     expect(screen.queryByText(OUTDATED)).toBeNull();
+    await goOffline();
+    expect(screen.getByRole('button', RETRY)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', RETRY)).toBeEnabled());
     at.down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
@@ -374,6 +396,10 @@ describe('a read that fails', () => {
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
     expect(screen.queryByText(OUTDATED)).toBeNull();
+    await goOffline();
+    expect(screen.getByRole('button', RETRY)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', RETRY)).toBeEnabled());
     at.down.clear();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Bà')).toBeOnTheScreen();
@@ -434,6 +460,10 @@ describe('a read that fails', () => {
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
     expect(screen.getByRole('alert')).toBeOnTheScreen();
     expect(screen.queryByText(OUTDATED)).toBeNull();
+    await goOffline();
+    expect(screen.getByRole('button', RETRY)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', RETRY)).toBeEnabled());
     at.held.add('homes');
     await fireEvent.press(screen.getByRole('button', RETRY));
     // Why stays while they are read again, which the button says, and again once that fails.
@@ -473,5 +503,19 @@ describe('a read that fails', () => {
     at.down.clear();
     await fireEvent.press(screen.getByRole('button', REFRESH));
     await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
+  });
+
+  test('of the homes, before any, on a page of one home: why, and Try again, faint offline', async () => {
+    const at = await linhsHome();
+    at.down.add('homes');
+    await look(at, <InviteScreen homeId={at.home.id} />);
+    expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', RETRY)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', RETRY)).toBeEnabled());
+    at.down.clear();
+    await fireEvent.press(screen.getByRole('button', RETRY));
+    expect(await screen.findByText(/Nhà Linh/)).toBeOnTheScreen();
   });
 });

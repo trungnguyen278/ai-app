@@ -6,13 +6,15 @@ import { router } from 'expo-router';
 import { Share } from 'react-native';
 
 import { AddProfileScreen, HomeScreen, InviteScreen, JoinScreen } from '@/src/homes';
+import { Unreachable, type Transport } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { qrShape } from '@/src/shared/design/qr';
 import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
 import { camera, resetCamera } from '../mocks/camera';
-import { renderScreen } from '../render';
+import { goOffline, goOnline, renderScreen } from '../render';
+import { untried } from '../shared/cloud/failing';
 
 jest.mock('expo-camera', () => jest.requireActual('../mocks/camera'));
 jest.mock('expo-router', () => ({
@@ -82,6 +84,21 @@ describe('the people of a home', () => {
       expect(screen.queryByRole('header', { name: 'Invitations not yet used' })).toBeNull(),
     );
     expect((await owner.api.invitations(home.id)).invitations).toEqual([]);
+  });
+
+  test('offline, Revoke is faint', async () => {
+    const { owner, home } = await invited();
+    await renderScreen(
+      <Account transport={owner.cloud} secrets={owner.secrets}>
+        <HomeScreen homeId={home.id} />
+      </Account>,
+    );
+    const revoke = { name: /^Revoke the invitation from / };
+    expect(await screen.findByRole('button', revoke)).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', revoke)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', revoke)).toBeEnabled());
   });
 
   test('revoking one used since the list was read is no failure, and the list follows', async () => {
@@ -155,6 +172,22 @@ describe('inviting someone', () => {
     });
   });
 
+  test('offline, Make a link is faint', async () => {
+    const { cloud, secrets, api } = await signedIn('Linh');
+    const home = await api.createHome(HOME);
+    await renderScreen(
+      <Account transport={cloud} secrets={secrets}>
+        <InviteScreen homeId={home.id} />
+      </Account>,
+    );
+    const make = { name: 'Make a link' };
+    expect(await screen.findByRole('button', make)).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', make)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', make)).toBeEnabled());
+  });
+
   test('forgets the code with the screen, since nothing can show it again', async () => {
     const queries = newQueryClient(runtimeSettings().queries);
     const { cloud, secrets, api } = await signedIn('Linh');
@@ -213,6 +246,25 @@ describe('adding a profile', () => {
     expect((await api.members(home.id)).members).toHaveLength(1);
   });
 
+  test('offline, Add the profile is faint, and the keyboard adds nothing; the name stays', async () => {
+    const { cloud, secrets, api } = await signedIn('Linh');
+    const home = await api.createHome(HOME);
+    const queries = newQueryClient(runtimeSettings().queries);
+    await renderScreen(
+      <Account transport={cloud} secrets={secrets} queries={queries}>
+        <AddProfileScreen homeId={home.id} />
+      </Account>,
+    );
+    await fireEvent.changeText(await screen.findByTestId('profile-name'), 'Bà');
+    await goOffline();
+    expect(screen.getByRole('button', { name: 'Add the profile' })).toBeDisabled();
+    await fireEvent(screen.getByTestId('profile-name'), 'submitEditing');
+    expect(queries.getMutationCache().getAll()).toEqual([]);
+    expect(screen.getByDisplayValue('Bà')).toBeOnTheScreen();
+    await goOnline();
+    expect(screen.getByRole('button', { name: 'Add the profile' })).toBeEnabled();
+  });
+
   test('says when the home has as many people as it may have', async () => {
     const { cloud, secrets, api } = await signedIn('Linh');
     const home = await api.createHome(HOME);
@@ -261,6 +313,37 @@ describe('joining a home', () => {
       ),
     ).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Join the home' })).toBeOnTheScreen();
+  });
+
+  test('offline, Try again of a look-up that failed, and Join the home, are faint', async () => {
+    const { owner, code, minh } = await invited();
+    let down = true;
+    // The look-up finds no cloud until the test says so.
+    const transport: Transport = {
+      send: (request) =>
+        down && request.target === '/app/v1/invitations:lookup'
+          ? Promise.reject(new Unreachable('offline'))
+          : owner.cloud.send(request),
+    };
+    await renderScreen(
+      <Account transport={transport} secrets={minh.secrets} queries={untried()}>
+        <JoinScreen link={code} />
+      </Account>,
+    );
+    const retry = { name: 'Try again' };
+    expect(await screen.findByRole('button', retry)).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', retry)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', retry)).toBeEnabled());
+    down = false;
+    await fireEvent.press(screen.getByRole('button', retry));
+    const accept = { name: 'Join the home' };
+    expect(await screen.findByRole('button', accept)).toBeOnTheScreen();
+    await goOffline();
+    expect(screen.getByRole('button', accept)).toBeDisabled();
+    await goOnline();
+    await waitFor(() => expect(screen.getByRole('button', accept)).toBeEnabled());
   });
 
   test('takes a pasted link as well as an opened one', async () => {
