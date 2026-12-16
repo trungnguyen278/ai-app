@@ -290,7 +290,7 @@
   "setup.simulated.install": "Cài đặt trên thiết bị",
   "join.title": "Tham gia một nhà",
   "join.signed_out.title": "Bạn có một lời mời",
-  "join.signed_out": "Hãy đăng nhập để xem lời mời vào nhà nào, và tham gia.",
+  "join.signed_out": "Hãy đăng nhập để xem bạn được mời vào nhà nào, và tham gia.",
   "join.lead": "Quét mã QR trên điện thoại của người mời bạn, hoặc dán đường liên kết họ đã gửi cho bạn.",
   "join.link": "Đường liên kết mời",
   "join.link.hint": "Hoặc chỉ mã của nó.",
