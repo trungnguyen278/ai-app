@@ -86,7 +86,7 @@ function Routes() {
   }
   return (
     <Stack>
-      <Stack.Protected guard={signedIn} redirectTo="/sign-in">
+      <Stack.Protected guard={signedIn} redirectTo="sign-in">
         <Stack.Screen name="index" />
         <Stack.Screen name="homes/index" />
         <Stack.Screen name="homes/new" />
@@ -98,11 +98,11 @@ function Routes() {
         <Stack.Screen name="homes/[id]/devices/[deviceId]" />
         <Stack.Screen name="account" />
       </Stack.Protected>
-      <Stack.Protected guard={!signedIn} redirectTo="/">
+      <Stack.Protected guard={!signedIn} redirectTo="index">
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
       <Stack.Screen name="join" />
-      <Stack.Protected guard={runtimeSettings().studio} redirectTo="/">
+      <Stack.Protected guard={runtimeSettings().studio} redirectTo="index">
         <Stack.Screen name="studio/index" />
         <Stack.Screen name="studio/colors" />
         <Stack.Screen name="studio/type" />
