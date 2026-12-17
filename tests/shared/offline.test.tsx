@@ -140,7 +140,7 @@ test('offline again while it says back online: the strip leaves, and the delay s
   expect(seen()).toEqual(['offline', 'Faint']);
 });
 
-test('in the background nothing shows; back in front, the state as it is, and that the phone is back if the strip had said it was offline', async () => {
+test('in the background nothing shows; back in front, that the phone is back if the strip had said it was offline', async () => {
   await open();
   await online(false);
   await pass(DELAY);
@@ -153,13 +153,6 @@ test('in the background nothing shows; back in front, the state as it is, and th
   expect(seen()).toEqual(['back', 'Pressable']);
   await pass(BACK_ONLINE);
   expect(seen()).toEqual(['none', 'Pressable']);
-  // Offline for the delay meanwhile: the strip at once.
-  await app('background');
-  await online(false);
-  await pass(DELAY);
-  expect(seen()).toEqual(['none', 'Pressable']);
-  await app('active');
-  expect(seen()).toEqual(['offline', 'Faint']);
 });
 
 test('back in front, no "back online" for what the strip did not say offline, nor again', async () => {
@@ -181,13 +174,79 @@ test('back in front, no "back online" for what the strip did not say offline, no
   expect(seen()).toEqual(['none', 'Pressable']);
 });
 
-test('back in front within the delay, the strip waits for the rest of it', async () => {
+test('Android 15 blocks the network of an app in the background: back in front with the network working, nothing shows', async () => {
+  await open();
+  // Away for longer than the delay, the network blocked, which expo-network says as no network.
+  await app('background');
+  await online(false);
+  await pass(10 * DELAY);
+  // Back in front, still blocked for a moment, then given back within the delay.
+  await app('active');
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(DELAY - 1);
+  await online(true);
+  await pass(DELAY);
+  expect(seen()).toEqual(['none', 'Pressable']);
+  // Given back before the app hears that it is in front: nothing either.
+  await app('background');
+  await online(false);
+  await pass(10 * DELAY);
+  await online(true);
+  await app('active');
+  await pass(DELAY);
+  expect(seen()).toEqual(['none', 'Pressable']);
+  // Lost in front: the strip after the delay, as ever.
+  await online(false);
+  await pass(DELAY - 1);
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(1);
+  expect(seen()).toEqual(['offline', 'Faint']);
+});
+
+test('the strip had said offline: back in front, back online once the network is given back within the delay', async () => {
+  await open();
+  await online(false);
+  await pass(DELAY);
+  await app('background');
+  await pass(10 * DELAY);
+  await app('active');
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(DELAY - 1);
+  await online(true);
+  expect(seen()).toEqual(['back', 'Pressable']);
+  await pass(BACK_ONLINE);
+  expect(seen()).toEqual(['none', 'Pressable']);
+});
+
+test('offline back in front: the strip after the whole delay, counted from the return', async () => {
   await open();
   await app('background');
   await online(false);
-  // Back a millisecond before the delay is over: the strip waits for that millisecond.
-  await pass(DELAY - 1);
+  await pass(10 * DELAY);
   await app('active');
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(DELAY - 1);
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(1);
+  expect(seen()).toEqual(['offline', 'Faint']);
+  // Still offline after the strip had said so: the same.
+  await app('background');
+  await pass(DELAY);
+  await app('active');
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(DELAY - 1);
+  expect(seen()).toEqual(['none', 'Pressable']);
+  await pass(1);
+  expect(seen()).toEqual(['offline', 'Faint']);
+});
+
+test('offline in front, then away within the delay: back in front, the delay starts again', async () => {
+  await open();
+  await online(false);
+  await pass(DELAY - 1);
+  await app('background');
+  await app('active');
+  await pass(DELAY - 1);
   expect(seen()).toEqual(['none', 'Pressable']);
   await pass(1);
   expect(seen()).toEqual(['offline', 'Faint']);
@@ -241,7 +300,7 @@ test('once stopped, the state neither follows the phone nor wakes', () => {
   expect(notice.current()).toBe('none');
 });
 
-test('started while the app is in the background, the strip waits for the front', () => {
+test('started while the app is in the background, the strip waits for the front, then the delay', () => {
   jest.useFakeTimers();
   const before = Object.getOwnPropertyDescriptor(AppState, 'currentState');
   Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
@@ -252,6 +311,9 @@ test('started while the app is in the background, the strip waits for the front'
     jest.advanceTimersByTime(DELAY);
     expect(notice.current()).toBe('none');
     for (const follower of apps) follower('active');
+    jest.advanceTimersByTime(DELAY - 1);
+    expect(notice.current()).toBe('none');
+    jest.advanceTimersByTime(1);
     expect(notice.current()).toBe('offline');
   } finally {
     stop();

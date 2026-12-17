@@ -26,9 +26,12 @@ export type PhoneNotice = 'none' | 'offline' | 'back';
  *   without a break;
  * - then, once it has a network again, that it is back online, for `back_online` seconds; offline
  *   again meanwhile, nothing, until the delay has passed again;
- * - nothing while the app is in the background. Back in front, the state as it is, and that the
- *   phone is back online if the strip had said that it was offline, as Mattermost's banner says
- *   "Connection restored" (`use_connection_banner.ts`, which keeps the state it had shown).
+ * - nothing while the app is in the background, where what the phone says does not count: Android
+ *   15 and newer block the network of an app in the background, and expo-network says that the
+ *   phone has no network then (its 58.0.6 change log). Back in front, that it is offline once the
+ *   delay has passed again, counted from the return, and that it is back online if the strip had
+ *   said that it was offline, as Mattermost's banner says "Connection restored"
+ *   (`use_connection_banner.ts`, which keeps the state it had shown).
  *
  * Only the background hides it, not iOS's `inactive`, while Control Center, Notification Center
  * or a call covers the app: the strip stays as the phone comes back from Control Center, and a
@@ -36,7 +39,8 @@ export type PhoneNotice = 'none' | 'offline' | 'back';
  */
 export class OfflineNotice {
   private says: PhoneNotice = 'none';
-  // Since when the phone has said that it has no network, while it still says so.
+  // Since when the phone has said that it has no network, while it still says so and the app is
+  // in front.
   private offlineSince: number | undefined;
   // Whether the strip said that the phone is offline, and not since that it is back online,
   // through the background too.
@@ -73,7 +77,8 @@ export class OfflineNotice {
   };
 
   private readonly update = (): void => {
-    if (onlineManager.isOnline()) this.offlineSince = undefined;
+    // What the phone says in the background does not count, nor the time spent there.
+    if (this.away || onlineManager.isOnline()) this.offlineSince = undefined;
     else this.offlineSince ??= Date.now();
     if (this.away) {
       this.show('none');

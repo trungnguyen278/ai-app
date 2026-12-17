@@ -42,9 +42,9 @@ retries = 3
 stale_time = 30
 
 [offline_notice]
-# Seconds that the phone says it has no network, without a break, before every page shows the
-# strip that says so (ADR-0009, decision 1): longer than a switch between Wi-Fi and mobile data,
-# shorter than people wait before they wonder why a page waits.
+# Seconds that the phone says it has no network, without a break and with the app in front, before
+# every page shows the strip that says so (ADR-0009, decision 1): longer than a switch between
+# Wi-Fi and mobile data, shorter than people wait before they wonder why a page waits.
 delay = 3
 # Seconds that the strip says that the phone is back online, before it leaves (ADR-0009,
 # decision 4), as Mattermost's connection banner does (`CLOSE_TIMEOUT_DURATION_MS = 2000`).
