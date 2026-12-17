@@ -454,7 +454,9 @@ describe('renaming', () => {
     await fireEvent.changeText(screen.getByTestId('device-name'), '  Bi Bo ');
     await fireEvent.press(screen.getByRole('button', { name: SAVE }));
     await waitFor(() => expect(screen.queryByRole('button', { name: SAVE })).toBeNull());
-    expect(screen.getByDisplayValue('Bi Bo')).toBeOnTheScreen();
+    // Save goes as the rename succeeds; the field shows the new name with TanStack Query's next
+    // notice, a tick later.
+    expect(await screen.findByDisplayValue('Bi Bo')).toBeOnTheScreen();
     expect((await at.device(bi.id)).name).toBe('Bi Bo');
   });
 
