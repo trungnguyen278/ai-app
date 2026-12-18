@@ -84,7 +84,7 @@ export function Networks({
  * cannot use, such as WPA2 Enterprise, is shown, and cannot be chosen. */
 function NetworkRow({ network, onPress }: { network: Network; onPress: () => void }) {
   const text = useText();
-  const name = shownSsid(network);
+  const name = shownSsid(network) ?? text('setup.network.unnamed');
   const usable = network.security !== 'other';
   const status = text(
     !usable
@@ -158,6 +158,14 @@ function passwordFault(
   return fitsPassword(security, password) ? undefined : text(`setup.password.error.${security}`);
 }
 
+/** The heading of a network's password: with the network's name, unless nothing of it shows. */
+function passwordTitle(text: ReturnType<typeof useText>, network: Network): string {
+  const name = shownSsid(network);
+  return name !== null
+    ? text('setup.password.title', { name })
+    : text('setup.password.title.unnamed');
+}
+
 /** The password of a network listed. */
 export function Password({
   flow,
@@ -185,7 +193,7 @@ export function Password({
 
   return (
     <Screen scroll style={styles.page}>
-      <Text variant="heading">{text('setup.password.title', { name: shownSsid(network) })}</Text>
+      <Text variant="heading">{passwordTitle(text, network)}</Text>
       <JoinFaultNotice fault={fault} />
       <PasswordField value={password} onChange={setPassword} fault={error} onSubmit={submit} />
       <Button label={text('setup.join')} onPress={submit} />

@@ -24,6 +24,23 @@ test('the label names the field, and the hint is read with it', async () => {
   expect(changes).toHaveBeenCalledWith('Linh');
 });
 
+// A field of what people write for others to read drops, as it is typed or pasted, the
+// characters that no name holds (ai-platform's ADR-0021, decision 4); the others keep it all.
+test.each([
+  ['text', 'Nhà\nLinh\u202e', 'NhàLinh'],
+  ['name', 'Linh\r\nAn\u2069', 'LinhAn'],
+  ['verbatim', 'Nhà\nLinh\u202e', 'Nhà\nLinh\u202e'],
+  ['password', 'mật\tkhẩu', 'mật\tkhẩu'],
+  ['email', 'linh\u200f@example.com', 'linh\u200f@example.com'],
+  ['link', 'https://example.com/\u202e', 'https://example.com/\u202e'],
+  ['digits', '12\u200e34', '12\u200e34'],
+] as const)('a field of kind %s, given %j, keeps %j', async (kind, given, kept) => {
+  const changes = jest.fn();
+  await renderScreen(<TextField label="Field" kind={kind} value="" onChangeText={changes} />);
+  await fireEvent.changeText(screen.getByLabelText('Field'), given);
+  expect(changes).toHaveBeenCalledWith(kept);
+});
+
 test('a fault takes the hint’s place, in danger’s colour, and is an alert', async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions');

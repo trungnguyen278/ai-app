@@ -71,6 +71,24 @@ describe('signing in', () => {
     await status('signedIn');
   });
 
+  test('a name drops line breaks as it is typed; an email keeps what is typed, and shows without its marks', async () => {
+    const { cloud } = runtimeSettings();
+    const simulated = new SimulatedCloud(cloud.simulated, [cloud.client_id]);
+    await renderScreen(
+      <Account transport={simulated}>
+        <Either />
+      </Account>,
+    );
+    await fireEvent.changeText(await screen.findByTestId('sign-in-name'), 'Linh\r\nAn');
+    expect(screen.getByTestId('sign-in-name')).toHaveDisplayValue('LinhAn');
+    const email = 'linh\u200f@example.com';
+    await fireEvent.changeText(screen.getByTestId('sign-in-email'), email);
+    expect(screen.getByTestId('sign-in-email')).toHaveDisplayValue(email);
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('header', { name: 'LinhAn' })).toBeOnTheScreen();
+    expect(screen.getByText('linh@example.com')).toBeOnTheScreen();
+  });
+
   test('offline, Sign in is faint and the keyboard sends nothing; what was typed stays', async () => {
     const send = jest.fn(unreachable.send);
     await renderScreen(

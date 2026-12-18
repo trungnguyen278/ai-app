@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What set-up lets a network's name and password be (set-up 2.2, Limits), checked as the person
 // types, before anything is sent; and a network's name as a person reads it.
+import { shown } from '@/src/shared/names';
+
 import { MAX_PASSWORD, PSK_DIGITS, SSID_BYTES, WPA2_PASSPHRASE } from './protocol';
 
 /** The security of a network that a password opens. */
@@ -31,17 +33,17 @@ export function fitsSsid(name: string): boolean {
   return bytes >= 1 && bytes <= SSID_BYTES && !name.includes(NUL);
 }
 
-/** A network's name, to show: its text, or its bytes read as UTF-8, what is not UTF-8 replaced
- * by U+FFFD (the Encoding Standard's decoder), and its NUL bytes left out. The request names it
- * by its bytes still. */
-export function shownSsid(network: { ssid?: string; ssid_hex?: string }): string {
+/** A network's name, to show as ADR-0021's decision 3 has it: its text, or its bytes read as
+ * UTF-8, what is not UTF-8 replaced by U+FFFD (the Encoding Standard's decoder); null when
+ * nothing of it shows, or a status names no network. The request names it by its bytes still. */
+export function shownSsid(network: { ssid?: string; ssid_hex?: string }): string | null {
   if (network.ssid !== undefined) {
-    return network.ssid;
+    return shown(network.ssid);
   }
   const hex = network.ssid_hex ?? '';
   const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < bytes.length; i += 1) {
     bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   }
-  return new TextDecoder().decode(bytes).split(NUL).join('');
+  return shown(new TextDecoder().decode(bytes));
 }

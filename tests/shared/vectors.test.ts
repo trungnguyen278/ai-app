@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readMessage } from '@/src/setup/domain/messages';
+import { shownSsid } from '@/src/setup/domain/wifi';
+import { Catalog } from '@/src/shared/catalog';
 import { FetchTransport, type ChannelFile, type CloudRequest } from '@/src/shared/cloud';
 import {
   choose,
@@ -22,6 +24,7 @@ import {
   type Fields,
 } from '@/src/shared/cloud/http';
 import { runtimeSettings } from '@/src/shared/config';
+import { shown } from '@/src/shared/names';
 import {
   checked,
   JsonError,
@@ -375,3 +378,39 @@ test.each(CHOOSING.vectors.map((vector) => [vector.id, vector] as const))(
     expect(performance.now() - start).toBeLessThanOrEqual(CHOOSING.seconds * 1000);
   },
 );
+
+interface ShowingVector extends Vector {
+  text: string;
+  shows: string | null;
+}
+
+const SHOWING = file<ShowingVector>('showing');
+// What MF2's default isolation puts around a value: U+2068, first strong isolate, and U+2069.
+const ISOLATED = (text: string) =>
+  `${String.fromCharCode(0x2068)}${text}${String.fromCharCode(0x2069)}`;
+
+// Every side shows a value from outside its catalogs so (ADR-0021, decision 3): in the catalog
+// module, isolated or not, and wherever the app shows one alone, as a network's name.
+describe('showing.json: the app shows each value as every side shows it', () => {
+  test.each(byId(SHOWING.vectors))('%s', (_id, vector) => {
+    const start = performance.now();
+    const failures: string[] = [];
+    const catalog = new Catalog({ en: { value: '{$value}' } }, ['en'], (id) => failures.push(id));
+    const missing = catalog.text('value');
+    failures.length = 0;
+    expect(shown(vector.text)).toBe(vector.shows);
+    if (vector.shows === null) {
+      expect(catalog.text('value', { value: vector.text })).toBe(missing);
+      expect(catalog.plainText('value', { value: vector.text })).toBe(missing);
+      expect(failures).toEqual(['value', 'value']);
+    } else {
+      expect(catalog.text('value', { value: vector.text })).toBe(ISOLATED(vector.shows));
+      expect(catalog.plainText('value', { value: vector.text })).toBe(vector.shows);
+      expect(failures).toEqual([]);
+    }
+    const hex = Buffer.from(vector.text, 'utf8').toString('hex');
+    expect(shownSsid({ ssid: vector.text })).toBe(vector.shows);
+    expect(shownSsid({ ssid_hex: hex })).toBe(vector.shows);
+    expect(performance.now() - start).toBeLessThanOrEqual(SHOWING.seconds * 1000);
+  });
+});

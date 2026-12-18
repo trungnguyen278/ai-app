@@ -10,6 +10,8 @@ import { MessageFormat } from 'messageformat';
 // (tests/shared/mf2-suite.test.ts).
 import { DraftFunctions } from 'messageformat/functions';
 
+import { shown } from '@/src/shared/names';
+
 /** One language's messages, by ID. */
 export type Messages = Readonly<Record<string, string>>;
 /** Each language's messages, by BCP 47 tag. */
@@ -119,13 +121,14 @@ export class Catalog {
     return this.formatted(id, values, 'none');
   }
 
-  private formatted(id: string, values: Values, isolation: Isolation): string {
+  private formatted(id: string, given: Values, isolation: Isolation): string {
+    const values = shownValues(given);
     for (const language of this.languages) {
       const source = this.catalogs[language]?.[id];
       if (source === undefined) continue;
       let failed = false;
       try {
-        const text = this.format(language, id, source, isolation).format({ ...values }, () => {
+        const text = this.format(language, id, source, isolation).format(values, () => {
           failed = true;
         });
         if (!failed) return text;
@@ -146,4 +149,20 @@ export class Catalog {
     }
     return format;
   }
+}
+
+/**
+ * `values`, each string as every side shows one, isolated or not (ai-platform's ADR-0021, which
+ * amends ADR-0020's decision 2): a line break as a space, and without the characters that could
+ * end its isolation or turn the message around. A caller gives a value that shows something, its
+ * kind's fallback if need be (the app API's Names): one that shows nothing is left out, as a
+ * missing value is, and the message fails.
+ */
+function shownValues(values: Values): Record<string, unknown> {
+  const shows: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(values)) {
+    const kept = typeof value === 'string' ? shown(value) : value;
+    if (kept !== null) shows[key] = kept;
+  }
+  return shows;
 }
