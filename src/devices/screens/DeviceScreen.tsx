@@ -18,6 +18,7 @@ import {
   TextField,
   TYPE,
 } from '@/src/shared/design';
+import { shown } from '@/src/shared/names';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
 import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
@@ -259,16 +260,17 @@ function NameField({ homeId, device, name }: { homeId: string; device: Renamable
   );
 }
 
-/** What the device is: its kind, model and software, once it has said, and when it was added. */
+/** What the device is: its kind, model and software, once it has said, and when it was added. Its
+ * software, which a device names as it will, shows as ADR-0021's decision 3 has it: left out when
+ * nothing of it shows. */
 function About({ device }: { device: App.Device }) {
   const text = useText();
   const facts: [string, string][] = [
     [text('devices.device.kind'), text(`devices.kind.${kindOf(device.kind)}`)],
   ];
   if (device.model !== undefined) facts.push([text('devices.device.model'), device.model]);
-  if (device.software !== undefined) {
-    facts.push([text('devices.device.software'), device.software]);
-  }
+  const software = device.software === undefined ? null : shown(device.software);
+  if (software !== null) facts.push([text('devices.device.software'), software]);
   facts.push([
     text('devices.device.added'),
     text('devices.device.added.time', { time: new Date(device.create_time) }),

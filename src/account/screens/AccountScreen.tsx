@@ -5,12 +5,14 @@ import { StyleSheet, View } from 'react-native';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, RADIUS, Screen, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
+import { shown } from '@/src/shared/names';
 import { Outdated, useOffline } from '@/src/shared/queries';
 
 import { usePerson, useSession } from '../AccountProvider';
 import { ACCOUNT } from '../domain/keys';
 
-/** The person signed in: their name and email, and signing out. */
+/** The person signed in: their name and email, and signing out. The name is held to the rules of
+ * a name; the email, which they do not cover, shows as ADR-0021's decision 3 has it. */
 export function AccountScreen() {
   const text = useText();
   const { session } = useSession();
@@ -41,7 +43,9 @@ export function AccountScreen() {
       ) : (
         <View style={styles.person}>
           <Text variant="title">{account.data.display_name}</Text>
-          {account.data.email !== undefined && <Text ink="textMuted">{account.data.email}</Text>}
+          {account.data.email !== undefined && (
+            <Text ink="textMuted">{shown(account.data.email)}</Text>
+          )}
         </View>
       )}
       <Button

@@ -49,6 +49,28 @@ function checkedDefinitions(schema, tellers) {
   return names.filter((name) => !tellers.test(name));
 }
 
+/**
+ * `node`, with each member of an `allOf` that names neither a type nor a definition given its
+ * parent's type: one that only limits the value, such as a pattern of the app API's $defs/name, would otherwise be typed as an
+ * object by json-schema-to-typescript, which made a name `{ [k: string]: unknown } & string`. The
+ * schema means the same, since each member applies to the value that its parent types.
+ */
+function typedMembers(node) {
+  if (Array.isArray(node)) return node.map(typedMembers);
+  if (node === null || typeof node !== 'object') return node;
+  const copy = Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [key, typedMembers(value)]),
+  );
+  if (copy.type !== undefined && Array.isArray(copy.allOf)) {
+    copy.allOf = copy.allOf.map((member) =>
+      member.type === undefined && member.$ref === undefined
+        ? { ...member, type: copy.type }
+        : member,
+    );
+  }
+  return copy;
+}
+
 /** The name json-schema-to-typescript gives a definition: `home_list` is `HomeList`. */
 function typeName(definition) {
   return definition
@@ -79,7 +101,7 @@ async function generate({ name, tellers, envelopes }) {
   const definitions = checkedDefinitions(schema, tellers);
   const typeOf = (definition) => envelopes[definition] ?? typeName(definition);
 
-  const types = await compile({ ...schema, $id: id }, typeName(name), {
+  const types = await compile({ ...typedMembers(schema), $id: id }, typeName(name), {
     bannerComment: '',
     unreachableDefinitions: true,
     additionalProperties: true,

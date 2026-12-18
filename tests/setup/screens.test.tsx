@@ -352,6 +352,35 @@ describe('adding a device', () => {
     expect(await screen.findByRole('header', { name: 'Name the device' }, LONG)).toBeTruthy();
   });
 
+  test("networks' names as every side shows a value, and one of which nothing shows", async () => {
+    const made = await world({
+      devices: [
+        {
+          networks: [
+            {
+              ssid: 'Nhà\u2069\u202e Linh',
+              security: 'wpa2',
+              signal: 80,
+              password: 'mật khẩu nhà',
+            },
+            { ssid: '\u200b', security: 'wpa2', signal: 45, password: 'mật khẩu nhà' },
+          ],
+        },
+      ],
+    });
+    await toNetworks(made);
+    // Shown alone in its row, and isolated in what a screen reader says of it.
+    expect(screen.getByText('Nhà Linh')).toBeOnTheScreen();
+    expect(screen.getByRole('button', row('Nhà Linh', 'Secured'))).toBeOnTheScreen();
+    const unseen = 'Network without a visible name';
+    expect(screen.getByText(unseen)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', row(unseen, 'Secured')));
+    expect(await screen.findByRole('header', { name: 'Password for this network' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to the networks' }));
+    await fireEvent.press(await screen.findByRole('button', row('Nhà Linh', 'Secured')));
+    expect(await screen.findByText('Password for Nhà Linh', UNMARKED)).toBeOnTheScreen();
+  });
+
   test('back to the networks, and a look again', async () => {
     const made = await world();
     await toNetworks(made);
@@ -381,6 +410,24 @@ describe('adding a device', () => {
     expect(router.replace).toHaveBeenCalledWith(
       `/homes/${made.home.id}/devices/${device.id.toLowerCase()}`,
     );
+  });
+
+  test('one of the home, given another network of which nothing shows: told so without it', async () => {
+    const unseen = { ssid: '\u200b', security: 'open' as const, signal: 50 };
+    const made = await world({ devices: [{ joined: unseen.ssid, networks: [unseen] }] });
+    const [device] = made.devices;
+    await scan(made.start().flow, device);
+    device.openSetUp();
+    await toNetworks(made);
+    await fireEvent.press(
+      screen.getByRole('button', row('Network without a visible name', 'Saved')),
+    );
+    expect(await screen.findByRole('header', { name: 'New network' }, LONG)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'The device is joining its new network, and is back online in its home in a moment.',
+      ),
+    ).toBeOnTheScreen();
   });
 
   test('a device that comes online a moment later: ready, once the devices are read again', async () => {

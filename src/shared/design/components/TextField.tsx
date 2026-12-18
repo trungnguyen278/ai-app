@@ -9,6 +9,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { typed } from '@/src/shared/names';
+
 import { useTheme } from '../DesignProvider';
 import { RADIUS, RING_WIDTH, SPACE, TARGET } from '../layout';
 import { DISABLED_OPACITY } from '../palette';
@@ -70,6 +72,13 @@ const KINDS: Readonly<Record<FieldKind, Partial<TextInputProps>>> = {
     textContentType: 'none',
   },
 };
+
+// The kinds that hold what people write for others to read, such as a home's or a person's name:
+// a field of them drops the characters that no name holds as they are typed or pasted, as a
+// browser's text field drops line breaks (ai-platform's ADR-0021, decision 4). The others keep
+// what is typed as it is: a network's name or a password must match, and an address, a link or
+// a code has its own check, which says what is wrong with it.
+const WRITTEN: ReadonlySet<FieldKind> = new Set(['text', 'name']);
 
 // The line around the field: thin at rest, the ring's width with focus or a fault. The padding
 // gives back what the line takes, so that the text never moves.
@@ -136,7 +145,7 @@ export function TextField({
         ref={ref}
         testID={testID}
         value={value}
-        onChangeText={onChangeText}
+        onChangeText={WRITTEN.has(kind) ? (text) => onChangeText(typed(text)) : onChangeText}
         editable={!disabled}
         accessibilityLabel={label}
         accessibilityHint={note}

@@ -45,7 +45,7 @@ The app is how an owner reaches their devices and their home. It sets a device u
 | `control` | Driving a device's capabilities, within their safety classes |
 | `notifications` | Registering the phone for push, and showing what the cloud sends |
 | `studio` | The design system, a page for each of its parts, in both themes: in the development app only ([ADR-0003](decisions/0003-interface-and-motion.md)) |
-| `shared` | Configuration, catalogs, the protocols' schemas read from `platform/`, errors, logs, the [design system](design.md), the cloud's cache and what a screen says when a read of it fails (`queries`), reading QR codes with the camera (`scanner`), for `homes` and `setup`, and going back from a page that a link may have opened, with nothing behind it (`navigation`) |
+| `shared` | Configuration, catalogs, the protocols' schemas read from `platform/`, errors, logs, the [design system](design.md), the cloud's cache and what a screen says when a read of it fails (`queries`), reading QR codes with the camera (`scanner`), for `homes` and `setup`, going back from a page that a link may have opened, with nothing behind it (`navigation`), and the rules of a name ([ai-platform ADR-0021](https://github.com/trungnguyen278/ai-platform/blob/main/docs/decisions/0021-values-people-write.md)): what every side shows of a value from outside the catalogs, which the catalogs apply to each value, and what a field keeps of a name as a person types it (`names`) |
 
 Each module has the same shape:
 

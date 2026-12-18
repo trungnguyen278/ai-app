@@ -269,14 +269,12 @@ export function Moved({
   network: NetworkStatus;
 }) {
   const text = useText();
-  const named = network.ssid !== undefined || network.ssid_hex !== undefined;
+  const name = shownSsid(network);
   return (
     <Screen scroll style={styles.page}>
       <Text variant="title">{text('setup.moved.title')}</Text>
       <Notice role="status">
-        {named
-          ? text('setup.moved.network', { network: shownSsid(network) })
-          : text('setup.moved.lead')}
+        {name !== null ? text('setup.moved.network', { network: name }) : text('setup.moved.lead')}
       </Notice>
       <Button
         label={text('setup.done')}

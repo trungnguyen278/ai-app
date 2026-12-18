@@ -646,8 +646,9 @@ export class SetupFlow {
     return null;
   }
 
-  /** The name sent with the registration: the device's own, unless a home cannot hold it, as
-   * set-up lets a device's name hold control characters (ADR-0013, decision 3). */
+  /** The name sent with the registration: the device's own, unless it breaks the rules of a name
+   * that a home holds, which set-up does not apply to it; then the app's name for the device's
+   * kind (ADR-0013, decision 3; ADR-0021, Consequences). */
   private nameFor(device: DeviceInfo['device']): string {
     return accepts('name', device.name) ? device.name : this.deps.kindName(device.kind);
   }
