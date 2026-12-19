@@ -253,15 +253,19 @@ describe('adding a device', () => {
     expect(devices[0].timeZone).toBe('UTC');
   });
 
-  test("a device's name that a home cannot hold is replaced by its kind's", async () => {
-    const bell = 'Robot' + String.fromCharCode(7);
-    const { devices, start } = await world({
-      devices: [{ joined: 'Quán cà phê', device: { name: bell } }],
-    });
-    const { flow } = start();
-    await scan(flow, devices[0]);
-    expect(flow.current()).toMatchObject({ step: 'added', device: { name: 'A robot' } });
-  });
+  // The rules of a name (the app API's Names), which set-up does not hold a device's own name to:
+  // a control character, nothing that shows, two variation selectors, a tag outside a flag.
+  test.each(['Robot' + String.fromCharCode(7), '\u200b', 'Robot\ufe0f\ufe0f', 'Robot\u{e0041}'])(
+    "a device's name that a home cannot hold, %j, is replaced by its kind's",
+    async (name) => {
+      const { devices, start } = await world({
+        devices: [{ joined: 'Quán cà phê', device: { name } }],
+      });
+      const { flow } = start();
+      await scan(flow, devices[0]);
+      expect(flow.current()).toMatchObject({ step: 'added', device: { name: 'A robot' } });
+    },
+  );
 });
 
 describe('finding the device', () => {

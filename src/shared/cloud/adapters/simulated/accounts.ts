@@ -20,9 +20,8 @@ import {
 } from './context';
 import { removeFromHomes } from './homes';
 import {
-  DISPLAY_NAME_MAX,
+  cleaned,
   etag,
-  hasControlCharacters,
   instant,
   MAX_IDENTITIES,
   newToken,
@@ -53,11 +52,9 @@ export function token(context: Context, request: Incoming): CloudResponse {
   const form = request.form();
   const grant = form.grant_type;
   if (grant === TOKEN_EXCHANGE) {
+    // A label that breaks the rules of a name is refused as the form is, with invalid_request.
     const fields = checkedForm('token_exchange_request', form);
     const label = fields.session_label;
-    if (label !== undefined && hasControlCharacters(label)) {
-      throw oauthError('invalid_request', 'session_label: control characters');
-    }
     checkClient(context, fields.client_id);
     return exchange(
       context,
@@ -241,15 +238,15 @@ function emailFor(email: string | undefined): string | undefined {
   }
 }
 
-/** The name an account starts with: the provider's, or else its email before the @. */
+/** The name an account starts with: the provider's, or else its email before the @, each cleaned
+ *  as the cloud keeps a name that it did not check (the app API's Names); none if neither shows
+ *  anything, and the sign-in fails. */
 function displayNameFor(claims: IdTokenClaims): string | undefined {
-  let name = [...(claims.name ?? '')].filter((character) => !hasControlCharacters(character));
-  let text = name.join('').trim();
-  if (text === '' && claims.email) {
-    text = claims.email.split('@')[0].trim();
+  let kept = cleaned(claims.name ?? '');
+  if (kept === null && claims.email) {
+    kept = cleaned(claims.email.split('@')[0]);
   }
-  name = [...text].slice(0, DISPLAY_NAME_MAX);
-  return name.length > 0 ? name.join('') : undefined;
+  return kept ?? undefined;
 }
 
 function identityOf(context: Context, claims: IdTokenClaims, email: string | undefined): Identity {
@@ -271,9 +268,6 @@ export function readAccount(context: Context, request: Incoming): CloudResponse 
 export function changeAccount(context: Context, request: Incoming): CloudResponse {
   const principal = authenticate(context, request);
   const changes = request.json('account_update');
-  if (changes.display_name !== undefined && hasControlCharacters(changes.display_name)) {
-    throw problem(400, 'display_name: control characters');
-  }
   const account = accountOf(context, principal);
   checkEtag(request, changes.etag, etag(account.version), 'the account');
   account.displayName = changes.display_name ?? account.displayName;
@@ -404,10 +398,8 @@ export function endSession(context: Context, request: Incoming, [id]: string[]):
 
 export function developmentIdToken(context: Context, request: Incoming): CloudResponse {
   const body = request.json('development_id_token_request');
+  // It takes a name as a provider gives one, which the sign-in then cleans.
   const { display_name: name, email } = body;
-  if (hasControlCharacters(name) || (email !== undefined && hasControlCharacters(email))) {
-    throw problem(400, 'display_name or email: control characters');
-  }
   // The same test person each time: their email decides, or their name without one.
   const subject = email === undefined ? name : email.toLowerCase();
   const idToken = issueIdToken(context, 'development', { subject, email, name }, body.nonce);

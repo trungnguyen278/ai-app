@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+// The rules of a name (ai-platform's ADR-0021): the code points that src/shared/names writes once
+// more, held to the four patterns of the pinned schema's $defs/name at every code point; what a
+// field keeps of a name as a person types it; and the name that the simulated cloud starts an
+// account with, which meets the rules whatever a provider gives. showing.json, what every side
+// shows of a value, runs in tests/shared/vectors.test.ts.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { cleaned } from '@/src/shared/cloud/adapters/simulated/model';
+import {
+  BLANK,
+  BREAKS,
+  CANCEL_TAG,
+  FLAG,
+  FLAG_TAGS,
+  FLAG_TAGS_MAX,
+  FLAG_TAGS_MIN,
+  holds,
+  NAME_MAX,
+  REFUSED,
+  SELECTORS,
+  TAGS,
+  typed,
+} from '@/src/shared/names';
+import { accepts } from '@/src/shared/protocols';
+
+interface NameSchema {
+  maxLength: number;
+  allOf: { pattern: string }[];
+}
+
+const SCHEMA = join(__dirname, '..', '..', 'platform', 'protocols', 'app', 'schema.json');
+const NAME = (JSON.parse(readFileSync(SCHEMA, 'utf8')) as { $defs: { name: NameSchema } }).$defs
+  .name;
+// The rules in the order that the README's Names gives them, as each side's engine reads them.
+const [NO_CONTROL, SHOWS, SELECTED, TAGGED] = NAME.allOf.map(
+  (rule) => new RegExp(rule.pattern, 'u'),
+);
+
+const SURROGATES: readonly [number, number] = [0xd800, 0xdfff];
+const LAST = 0x10ffff;
+
+/** Each code point but the surrogates, which no string of code points holds alone. */
+function* codePoints(): Generator<number> {
+  for (let code = 0; code <= LAST; code += 1) {
+    if (code < SURROGATES[0] || code > SURROGATES[1]) yield code;
+  }
+}
+
+/** The code points at which `held` and `refused` disagree: none, when a set is the rule's. */
+function mismatches(held: (code: number) => boolean, refused: (code: number) => boolean) {
+  const found: string[] = [];
+  for (const code of codePoints()) {
+    if (held(code) !== refused(code)) found.push(`U+${code.toString(16).toUpperCase()}`);
+  }
+  return found;
+}
+
+const at = (code: number) => String.fromCodePoint(code);
+const SMALL_A_TAG = 0xe0061;
+const flag = (tags: number, tag = SMALL_A_TAG) => at(FLAG) + at(tag).repeat(tags) + at(CANCEL_TAG);
+
+describe('the sets of src/shared/names are the patterns of $defs/name, at every code point', () => {
+  test('the schema has the four rules, and the length', () => {
+    expect(NAME.allOf).toHaveLength(4);
+    expect(NAME.maxLength).toBe(NAME_MAX);
+  });
+
+  test('rule 1: the characters that no name holds', () => {
+    expect(
+      mismatches(
+        (code) => holds(REFUSED, code),
+        (code) => !NO_CONTROL.test(at(code)),
+      ),
+    ).toEqual([]);
+  });
+
+  test('rule 2: the characters that show nothing', () => {
+    expect(
+      mismatches(
+        (code) => holds(BLANK, code),
+        (code) => !SHOWS.test(at(code)),
+      ),
+    ).toEqual([]);
+  });
+
+  test('rule 3: the variation selectors, none first', () => {
+    expect(
+      mismatches(
+        (code) => holds(SELECTORS, code),
+        (code) => !SELECTED.test(at(code)),
+      ),
+    ).toEqual([]);
+  });
+
+  test('rule 4: the tags, and those that a flag holds', () => {
+    expect(
+      mismatches(
+        (code) => holds(TAGS, code),
+        (code) => !TAGGED.test(at(code)),
+      ),
+    ).toEqual([]);
+    const [first, last] = TAGS[0];
+    const inFlag: string[] = [];
+    for (let code = first; code <= last; code += 1) {
+      if (holds(FLAG_TAGS, code) !== TAGGED.test(flag(FLAG_TAGS_MIN, code))) {
+        inFlag.push(`U+${code.toString(16).toUpperCase()}`);
+      }
+    }
+    expect(inFlag).toEqual([]);
+  });
+
+  test('rule 4: a flag holds from FLAG_TAGS_MIN to FLAG_TAGS_MAX tags', () => {
+    for (let tags = 0; tags <= FLAG_TAGS_MAX + 2; tags += 1) {
+      expect([tags, TAGGED.test(flag(tags))]).toEqual([
+        tags,
+        tags >= FLAG_TAGS_MIN && tags <= FLAG_TAGS_MAX,
+      ]);
+    }
+  });
+
+  test('each line break and separator is one of the characters that no name holds', () => {
+    expect(
+      mismatches(
+        (code) => holds(BREAKS, code) && !holds(REFUSED, code),
+        () => false,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('typed: a name as a field keeps it', () => {
+  test('drops each character that no name holds, and keeps every other', () => {
+    expect(
+      mismatches(
+        (code) => typed(`a${at(code)}b`) === 'ab',
+        (code) => holds(REFUSED, code),
+      ),
+    ).toEqual([]);
+  });
+
+  test('drops a line break rather than showing it as a space, as a browser’s text field does', () => {
+    expect(typed('Linh\r\nAn')).toBe('LinhAn');
+    expect(typed('Nh\u00e0\u2069\u202e x')).toBe('Nh\u00e0 x');
+  });
+
+  test('keeps what the other rules refuse, for the field’s check to explain', () => {
+    const stray = `Bi${at(0xfe0f)}${at(0xfe0f)}${at(0xe0041)}`;
+    expect(typed(stray)).toBe(stray);
+    expect(typed('\u200b')).toBe('\u200b');
+  });
+});
+
+describe('cleaned: the name that the simulated cloud starts an account with', () => {
+  test.each([
+    ['Linh', 'Linh'],
+    ['Linh\r\nAn', 'Linh An'],
+    ['Nh\u00e0\u2069\u202e x', 'Nh\u00e0 x'],
+    [`${at(0xfe0f)}Bi`, 'Bi'],
+    [`Bi${at(0xfe0f)}${at(0xfe0e)}`, `Bi${at(0xfe0f)}`],
+    [`Bi${at(0xe0041)}`, 'Bi'],
+    [`Bi${flag(5)}`, `Bi${flag(5)}`],
+    [`Bi${flag(2)}`, `Bi${at(FLAG)}`],
+    [`Bi${flag(8)}`, `Bi${at(FLAG)}`],
+    [' \u200b', null],
+    ['\u0007', null],
+  ])('%j is kept as %j', (given, kept) => {
+    expect(cleaned(given)).toBe(kept);
+  });
+
+  test('cuts a name to NAME_MAX characters before it shows it, as the cloud does', () => {
+    const long = 'a'.repeat(NAME_MAX - 1) + '😀😀';
+    expect(cleaned(long)).toBe('a'.repeat(NAME_MAX - 1) + '😀');
+    expect(cleaned(`${'\u0007'.repeat(NAME_MAX)}Linh`)).toBeNull();
+  });
+
+  test('what it keeps meets $defs/name, whatever it is given', () => {
+    // The characters at the edges of each rule, mixed at random, from a fixed seed.
+    const parts = [
+      'a',
+      ' ',
+      '\r',
+      '\n',
+      '\u0007',
+      '\u2069',
+      '\u200b',
+      '\u2800',
+      at(0xfe0f),
+      at(0xe0100),
+      at(FLAG),
+      at(SMALL_A_TAG),
+      at(0xe0030),
+      at(0xe0041),
+      at(CANCEL_TAG),
+    ];
+    let seed = 2021;
+    const next = () => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return seed >>> 16;
+    };
+    for (let round = 0; round < 3000; round += 1) {
+      const length = 1 + (next() % 12);
+      const given = Array.from({ length }, () => parts[next() % parts.length]).join('');
+      const kept = cleaned(given);
+      if (kept !== null && !accepts('name', kept))
+        throw new Error(`refused: ${JSON.stringify(kept)}`);
+    }
+  });
+});

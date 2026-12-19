@@ -2,6 +2,18 @@
 // What the simulated cloud keeps, in memory, and what it makes up: the app API's accounts,
 // sessions, homes, invitations and devices (the app API, README), as ai-cloud keeps them.
 import { base64url, cryptoRandom, fromBase64url, type Random } from '@/src/shared/bytes';
+import {
+  CANCEL_TAG,
+  FLAG,
+  FLAG_TAGS,
+  FLAG_TAGS_MAX,
+  FLAG_TAGS_MIN,
+  holds,
+  NAME_MAX,
+  SELECTORS,
+  shown,
+  TAGS,
+} from '@/src/shared/names';
 
 import type { CloudResponse } from '../../transport';
 
@@ -16,8 +28,6 @@ export type Clock = () => number;
 export const TOKEN_BYTES = 32;
 // Fixed by the app API's schema: $defs/account, identities' maxItems.
 export const MAX_IDENTITIES = 16;
-// $defs/display_name, maxLength.
-export const DISPLAY_NAME_MAX = 100;
 
 /** The providers that sign people in (the app API's $defs/provider). */
 export type Provider = 'google' | 'apple' | 'development';
@@ -446,11 +456,60 @@ export function etagMatches(ifMatch: string, tag: string): boolean {
   return ifMatch.split(',').some((candidate) => ['*', tag].includes(candidate.trim()));
 }
 
-/** Whether `text` holds a control character (Unicode's Cc): U+0000–U+001F, U+007F–U+009F. */
-export function hasControlCharacters(text: string): boolean {
-  for (const character of text) {
-    const code = character.codePointAt(0) ?? 0;
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
+/**
+ * `name` as the cloud keeps a name that it did not check: cut to `NAME_MAX` characters, shown,
+ * then without the tags outside a flag, and then without each selector that starts it or follows
+ * another selector, so that it meets `$defs/name`. `null` when it shows nothing, for which the
+ * caller takes what a missing name of its kind takes (the app API's Names; ai-cloud's
+ * `shared/names.py`).
+ */
+export function cleaned(name: string): string | null {
+  const shows = shown([...name].slice(0, NAME_MAX).join(''));
+  if (shows === null) return null;
+  const characters = [...shows];
+  const kept: string[] = [];
+  let at = 0;
+  while (at < characters.length) {
+    const flag = flagAt(characters, at);
+    if (flag > 0) {
+      kept.push(...characters.slice(at, at + flag));
+      at += flag;
+      continue;
+    }
+    const character = characters[at];
+    at += 1;
+    const code = codeOf(character);
+    if (holds(TAGS, code)) continue;
+    if (
+      holds(SELECTORS, code) &&
+      (kept.length === 0 || holds(SELECTORS, codeOf(kept[kept.length - 1])))
+    ) {
+      continue;
+    }
+    kept.push(character);
   }
-  return false;
+  // Tags and selectors show nothing, so what showed something still does.
+  return kept.join('');
+}
+
+/** How many characters of `characters` a flag takes from `at`, which keeps its tags: U+1F3F4,
+ *  3 to 7 tags of digits and small letters, then U+E007F (UTS #51, Annex C.1); 0 if none starts
+ *  there. */
+function flagAt(characters: readonly string[], at: number): number {
+  if (codeOf(characters[at]) !== FLAG) return 0;
+  let tags = 0;
+  while (at + 1 + tags < characters.length && holds(FLAG_TAGS, codeOf(characters[at + 1 + tags]))) {
+    tags += 1;
+  }
+  const end = at + 1 + tags;
+  return tags >= FLAG_TAGS_MIN &&
+    tags <= FLAG_TAGS_MAX &&
+    end < characters.length &&
+    codeOf(characters[end]) === CANCEL_TAG
+    ? tags + 2
+    : 0;
+}
+
+function codeOf(character: string): number {
+  return character.codePointAt(0) ?? 0;
 }

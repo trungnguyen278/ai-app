@@ -69,6 +69,28 @@ test("an account starts with the provider's name, or its email's, and a session 
   const control = cloud.signInWith('google', { subject: 'c', name: 'C' }, await nonce());
   const refused = await exchange(control.idToken, { session_label: 'Pixel\u00078' });
   expect([refused.status, refused.body.error]).toEqual([400, 'invalid_request']);
+  // A label is empty, or a name: one that shows nothing is refused as one with a control character.
+  const blank = cloud.signInWith('google', { subject: 'b', name: 'B' }, await nonce());
+  const unseen = await exchange(blank.idToken, { session_label: '\u200b' });
+  expect([unseen.status, unseen.body.error]).toEqual([400, 'invalid_request']);
+});
+
+test('the name an account starts with is cleaned as the cloud cleans it, to meet the rules', async () => {
+  const { cloud, nonce, exchange, send } = setUp();
+  const nameOf = async (person: { subject: string; name?: string; email?: string }) => {
+    const { idToken } = cloud.signInWith('google', person, await nonce());
+    const { body } = await exchange(idToken);
+    if (body.access_token === undefined) return body.error;
+    const token = body.access_token as string;
+    return (await send('GET', '/app/v1/account', { token })).body.display_name;
+  };
+  expect(await nameOf({ subject: 'l', name: 'Linh\r\nAn\u202e' })).toBe('Linh An');
+  expect(await nameOf({ subject: 'm', name: ' \u200b', email: 'mai\u2069@example.com' })).toBe(
+    'mai',
+  );
+  expect(await nameOf({ subject: 'n', name: '\u0007', email: '\u200b@example.com' })).toBe(
+    'invalid_grant',
+  );
 });
 
 test('access tokens expire, and a session left unused ends', async () => {
@@ -201,6 +223,10 @@ test('a request is refused for its body, its media type, its path, its method or
   expect(
     await status('PATCH', '/app/v1/account', { token, json: { display_name: 'Lin\u0085h' } }),
   ).toBe(400);
+  // The other rules of a name, which the schema holds a name to too.
+  for (const display_name of ['\u200b', 'Lin\ufe0f\ufe0fh', 'Linh\u{e0041}']) {
+    expect(await status('PATCH', '/app/v1/account', { token, json: { display_name } })).toBe(400);
+  }
   const text = { token, body: '{}', headers: { 'content-type': 'text/plain' } };
   expect(await status('PATCH', '/app/v1/account', text)).toBe(415);
   expect(await status('GET', '/app/v1/somewhere', { token })).toBe(404);

@@ -286,6 +286,23 @@ describe('what the page says of the device', () => {
     expect(screen.getByText('November 3, 2026', unmarked)).toBeOnTheScreen();
   });
 
+  // Its software is what the device names it, which no rule of a name holds (the app API, Names).
+  test.each([
+    ['0.4.0\u2028beta\u202e', '0.4.0 beta'],
+    ['\u200b', null],
+  ])('its software %j shows as every side shows a value: %j', async (software, shows) => {
+    const at = await household();
+    const bi = await at.add('Bi', { ...HELLO, software });
+    await look(at, 'linh', bi.id);
+    expect(screen.getByText('concept-v0')).toBeOnTheScreen();
+    if (shows === null) {
+      expect(screen.queryByText('Software version')).toBeNull();
+    } else {
+      expect(screen.getByText('Software version')).toBeOnTheScreen();
+      expect(screen.getByText(shows)).toBeOnTheScreen();
+    }
+  });
+
   test('before its first hello, only that it is a device, and when it was added', async () => {
     const at = await household();
     const device = await at.add();
@@ -515,6 +532,21 @@ describe('renaming', () => {
     await fireEvent(screen.getByTestId('device-name'), 'submitEditing');
     await waitFor(() => expect(screen.queryByRole('button', { name: SAVE })).toBeNull());
     expect((await at.device(bi.id)).name).toBe('Bi Bo');
+  });
+
+  test('drops, as they are typed, the characters that no name holds, and refuses a name that breaks the other rules', async () => {
+    const at = await household();
+    const bi = await at.add('Bi');
+    await look(at, 'linh', bi.id);
+    await fireEvent.changeText(screen.getByTestId('device-name'), 'Bi\nBo\u202e');
+    expect(screen.getByTestId('device-name').props.value).toBe('BiBo');
+    for (const name of ['\u200b', 'Bi\ufe0f\ufe0f', 'Bi\u{e0041}']) {
+      await fireEvent.changeText(screen.getByTestId('device-name'), name);
+      expect(screen.getByTestId('device-name').props.value).toBe(name);
+      await fireEvent.press(screen.getByRole('button', { name: SAVE }));
+      expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+    }
+    expect(await at.names()).toEqual(['Bi']);
   });
 
   test('needs a name, of up to 100 characters', async () => {
