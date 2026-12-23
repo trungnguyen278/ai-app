@@ -472,8 +472,8 @@ describe('renaming', () => {
     await fireEvent.press(screen.getByRole('button', { name: SAVE }));
     await waitFor(() => expect(screen.queryByRole('button', { name: SAVE })).toBeNull());
     // Save goes as the rename succeeds; the field shows the new name with TanStack Query's next
-    // notice, a tick later.
-    expect(await screen.findByDisplayValue('Bi Bo')).toBeOnTheScreen();
+    // notice, a tick later. Its raw value: RNTL's matchers trim, and so match what was typed too.
+    await waitFor(() => expect(screen.getByTestId('device-name').props.value).toBe('Bi Bo'));
     expect((await at.device(bi.id)).name).toBe('Bi Bo');
   });
 
