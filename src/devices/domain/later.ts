@@ -35,6 +35,14 @@ export function unknownOutcome(error: Error): boolean {
 }
 
 /**
+ * Whether the device did not answer within the cloud's wait, a request relayed to it (the app
+ * API, Updating a device, and Dropping in: Its setting): `504`, one of the unknown outcomes.
+ */
+export function late(error: Error): boolean {
+  return error instanceof Unavailable && error.status === 504;
+}
+
+/**
  * A while of reads, which runs from its latest start until the time after that start is up:
  * each start counts one, and the page tells the while which start's time is up.
  */

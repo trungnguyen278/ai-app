@@ -266,6 +266,10 @@ describe('renaming', () => {
     expect(
       screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
     ).toBeOnTheScreen();
+    // Too long without the selectors too: the length is the fault to mend.
+    await fireEvent.changeText(screen.getByTestId('person-name'), `${'M'.repeat(101)}\ufe0f\ufe0f`);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save the name' }));
+    expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
   });
 });
 

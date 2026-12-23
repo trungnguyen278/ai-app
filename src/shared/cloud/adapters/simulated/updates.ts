@@ -128,7 +128,7 @@ export function notice(state: State, device: Device): void {
   const channel = device.update?.channel;
   const { session, description } = device;
   if (session === undefined || description === undefined || channel === undefined) return;
-  if (!speaksRequests(device.link)) return;
+  if (!speaksSince(device.link, REQUESTS_SINCE)) return;
   const offered = choose(state.channels.get(channel), channel, description);
   if (offered === undefined || device.noticed?.has(offered.version)) return;
   const available = device.update?.available;
@@ -142,14 +142,14 @@ export function notice(state: State, device: Device): void {
 // The requests that a device takes, as the app API names them in `actions` (Reading a home's
 // devices), and the cloud link that brings them (Update requests): 3.9.
 const ACTIONS = ['install', 'cancel', 'configure'];
-const REQUESTS_SINCE = [3, 9];
+const REQUESTS_SINCE = [3, 9] as const;
 
-/** Whether `link`, a version of the cloud link, carries the update requests. */
-function speaksRequests(link: string | undefined): boolean {
+/** Whether `link`, a version of the cloud link, is `since`, a major and a minor, or later. */
+export function speaksSince(link: string | undefined, since: readonly [number, number]): boolean {
   const match = /^([0-9]+)\.([0-9]+)$/.exec(link ?? '');
   if (match === null) return false;
   const [major, minor] = [Number(match[1]), Number(match[2])];
-  return major > REQUESTS_SINCE[0] || (major === REQUESTS_SINCE[0] && minor >= REQUESTS_SINCE[1]);
+  return major > since[0] || (major === since[0] && minor >= since[1]);
 }
 
 /** Whether the cloud would refuse `device`'s hello now: its software is below the lowest that
@@ -166,7 +166,7 @@ export function lowestKey(kind: string, model: string): string {
 /** Whether `device` takes update requests: its latest hello speaks the cloud link 3.9 or later,
  *  and carries `update`, which only a device that updates itself sends. */
 export function takesRequests(device: Device): boolean {
-  return device.update !== undefined && speaksRequests(device.link);
+  return device.update !== undefined && speaksSince(device.link, REQUESTS_SINCE);
 }
 
 /** The device's `update` as the app reads it: absent until its first hello. */
@@ -219,9 +219,10 @@ function knownInstall(install: InstallReport): InstallReport {
 
 // The update requests.
 
-// What a device answers to a request it does not take (the cloud link, Update requests), and
-// the device's refusals that the app API passes on as they are (Updating a device).
-const NOT_SUPPORTED = 'not_supported';
+// What a device answers to a request it does not take (the cloud link, Update requests; Drop
+// In, since 3.15), and the device's refusals that the app API passes on as they are (Updating a
+// device).
+export const NOT_SUPPORTED = 'not_supported';
 const REFUSALS = ['update_unavailable', 'update_in_progress', 'unknown_channel'] as const;
 
 /**
@@ -242,12 +243,7 @@ export async function relay(context: Context, device: Device, request: UpdateReq
     if ('update' in answer) device.update = known(answer.update);
     return answer;
   });
-  const stop = new AbortController();
-  const timedOut = context
-    .sleep(context.settings.device_answer_timeout, stop.signal)
-    .then(() => undefined);
-  const answer = await Promise.race([answered, timedOut]);
-  stop.abort();
+  const answer = await answerWithin(context, answered);
   if (answer === undefined) throw problem(504, 'the device did not answer in time');
   if ('update' in answer) return;
   if (answer.error === NOT_SUPPORTED) {
@@ -262,6 +258,18 @@ export async function relay(context: Context, device: Device, request: UpdateReq
 
 async function notSupported(): Promise<UpdateAnswer> {
   return { error: NOT_SUPPORTED };
+}
+
+/** What `answered` gives within `device_answer_timeout`, or undefined past it: the wait for a
+ *  device's answer to a request that the cloud relays (the app API 1.13, The cloud's wait). */
+export async function answerWithin<T>(context: Context, answered: Promise<T>) {
+  const stop = new AbortController();
+  const timedOut = context
+    .sleep(context.settings.device_answer_timeout, stop.signal)
+    .then(() => undefined);
+  const answer = await Promise.race([answered, timedOut]);
+  stop.abort();
+  return answer;
 }
 
 // What the cloud's operator and its update channels change.

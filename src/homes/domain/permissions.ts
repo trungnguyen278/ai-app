@@ -18,6 +18,13 @@ export function mayManage(role: string | undefined): boolean {
   return known === 'owner' || known === 'admin';
 }
 
+/** Whether a person of `role` may turn a device's Drop In on: the owner alone, since it lets
+ *  everyone of the home hear the room that the device is in (the app API 1.17, Dropping in).
+ *  Turning it off is for those who manage the home. */
+export function mayAllowDropIn(role: string | undefined): boolean {
+  return roleOf(role) === 'owner';
+}
+
 /** Whether `target` is a member or a profile, whom admins look after. */
 function inAdminsCare(target: Target): boolean {
   return !hasAccount(target.kind) || roleOf(target.role) === 'member';

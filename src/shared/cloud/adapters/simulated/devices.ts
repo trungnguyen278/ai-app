@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The simulated cloud's devices (the app API, Devices), as ai-cloud's devices service and routes
 // do them: challenges, registrations, a home's devices, their names, removing one, and the
-// update requests relayed to one. The devices' own side, their control channels, is the
-// simulation's: a device says when it connects, with the key it registered, what it is and its
-// updates, and answers the requests relayed to it.
+// update requests and Drop In settings relayed to one. The devices' own side, their control
+// channels, is the simulation's: a device says when it connects, with the key it registered,
+// what it is, its updates and its Drop In setting, and answers the requests relayed to it.
 import type { CloudResponse } from '../../transport';
 import {
   authenticate,
@@ -16,7 +16,8 @@ import {
   pageRequest,
   type Context,
 } from './context';
-import { checkMayManage, inHome, itemId } from './homes';
+import { dropInAnswer, relayDropIn } from './dropins';
+import { checkMayManage, checkOwner, inHome, itemId } from './homes';
 import {
   etag,
   instant,
@@ -25,6 +26,7 @@ import {
   trimmedIfGiven,
   type Device,
   type DeviceSession,
+  type DropInReport,
   type Hello,
   type UpdateReport,
   type UpdateRequest,
@@ -229,6 +231,23 @@ export async function configureUpdates(context: Context, request: Incoming, ids:
   });
 }
 
+/**
+ * Turn the device's Drop In on, for the owner alone, or off, for the owner or an admin: the
+ * device as its answer leaves it (the app API 1.17, Dropping in: Its setting). It is idempotent,
+ * with no Idempotency-Key.
+ */
+export async function configureDropIn(context: Context, request: Incoming, ids: string[]) {
+  const principal = authenticate(context, request);
+  const { on } = request.json('drop_in_configure_request');
+  const [homeId, deviceId] = ids.map(itemId);
+  const { member } = inHome(context, homeId, principal);
+  if (on) checkOwner(member);
+  else checkMayManage(member);
+  await relayDropIn(context, deviceIn(context, homeId, deviceId), on);
+  // Read back, as after an update request: a device that left the home meanwhile is `404`.
+  return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
+}
+
 /** One of the update requests, which `read` reads from the body, for the owner or an admin: the
  *  device as its answer leaves it. */
 async function askDevice(
@@ -271,6 +290,8 @@ export function connect(
   device.description = { kind: hello.kind, model: hello.model, software: hello.software };
   device.link = hello.link;
   device.update = hello.update === undefined ? undefined : known(hello.update);
+  device.dropIn = hello.drop_in === undefined ? undefined : { on: hello.drop_in.on };
+  device.allowedClasses = [...(hello.allowed_classes ?? [])];
   if (isRequired(context.state, device.description)) {
     device.connected = false;
     device.session = undefined;
@@ -287,6 +308,22 @@ export function connect(
 export function reportUpdate(context: Context, key: PublicJwk, update: UpdateReport): void {
   const device = context.state.deviceWithKey(thumbprint(key));
   if (device?.session !== undefined) device.update = known(update);
+}
+
+/** The device reports its Drop In setting in a `device.changed`, in its session: turned off
+ *  among its own settings (the cloud link 3.15, Drop In). */
+export function reportDropIn(context: Context, key: PublicJwk, dropIn: DropInReport): void {
+  const device = context.state.deviceWithKey(thumbprint(key));
+  if (device?.session !== undefined && device.dropIn !== undefined) {
+    device.dropIn = { on: dropIn.on };
+  }
+}
+
+/** The device reports the safety classes that its owner allows in a `device.changed`, in its
+ *  session (the cloud link, `device.changed`; SEC-8). */
+export function reportAllowedClasses(context: Context, key: PublicJwk, classes: string[]): void {
+  const device = context.state.deviceWithKey(thumbprint(key));
+  if (device?.session !== undefined) device.allowedClasses = [...classes];
 }
 
 /** The device's control channel closes, as when it stops. */
@@ -310,6 +347,7 @@ function deviceIn(context: Context, homeId: string, deviceId: string): Device {
 function deviceAnswer(context: Context, device: Device) {
   const { description } = device;
   const update = updateAnswer(context.state, device);
+  const dropIn = dropInAnswer(context.state, device);
   return {
     id: device.id,
     // Absent for a device that an app of 1.4 registered, until someone names it.
@@ -321,6 +359,8 @@ function deviceAnswer(context: Context, device: Device) {
     connected: device.connected,
     // Absent until its first hello, as its description.
     ...(update === undefined ? {} : { update }),
+    // Only while the service allows Drop In, from a device that takes them (1.17).
+    ...(dropIn === undefined ? {} : { drop_in: dropIn }),
     create_time: instant(device.createTime),
     etag: etag(device.version),
   };

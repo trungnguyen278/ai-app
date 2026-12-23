@@ -8,6 +8,9 @@ name = "AI App (development)"
 scheme = "vn.io.orbitai.app.dev"
 android_package = "vn.io.orbitai.app.dev"
 ios_bundle_identifier = "vn.io.orbitai.app.dev"
+# The links' host's files name the release alone: the development app claims no host, and a
+# link opens the cloud's page, whose button opens this app by its scheme.
+claims_links = false
 
 [studio]
 enabled = true

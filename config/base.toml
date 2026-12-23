@@ -17,6 +17,10 @@ scheme = "vn.io.orbitai.app"
 # release in a store, and never after it.
 android_package = "vn.io.orbitai.app"
 ios_bundle_identifier = "vn.io.orbitai.app"
+# Whether this app may claim the links' host, cloud.links_host: only the app that the host's two
+# files name, the release, whose identity is above (ai-platform's ADR-0022, decision 5). An app
+# that may not stops a build that names a host.
+claims_links = true
 
 [studio]
 # The studio shows every token, component and motion of the design system, in both themes
@@ -223,6 +227,10 @@ devices_per_home = 300
 # answers 504: at most the app API's limit, 10 (the app API 1.13, Limits), or loading the
 # settings fails.
 device_answer_timeout = 10
+# The service's Drop In switch as the simulated cloud starts: on, so that the development app
+# offers Drop In on a device that takes one, with no admin page to turn it on. ai-cloud's starts
+# off, on its admin page (the app API 1.17, Dropping in), and a test turns it as its operator.
+drop_in_service = true
 
 [cloud.simulated.nonce_rate]
 # How many nonces the phone gets: 10 a minute.

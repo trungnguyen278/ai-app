@@ -17,3 +17,5 @@ Each significant decision is a short file: context, decision, alternatives consi
 | [0007](0007-bluetooth-le-library.md) | The Bluetooth LE library: react-native-ble-manager, behind the radio port | Accepted (delegated) | 2026-11-21 |
 | [0008](0008-intl-on-hermes.md) | Intl on Hermes: FormatJS's polyfills, loaded by the catalogs | Accepted (delegated) | 2026-11-21 |
 | [0009](0009-the-phone-offline.md) | The phone offline: one strip across the app, and no change held for later | Accepted | 2026-12-10 |
+| [0010](0010-drop-in-setting-and-the-phone-lock.md) | A device's Drop In setting, behind the phone's lock | Accepted (delegated) | 2026-12-23 |
+| [0011](0011-the-links-a-build-claims.md) | The links a build claims: one setting for each build, one file for the paths | Accepted (delegated) | 2026-12-23 |

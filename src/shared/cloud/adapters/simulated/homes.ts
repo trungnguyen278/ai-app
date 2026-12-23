@@ -2,6 +2,7 @@
 // The simulated cloud's homes, the people in them and their invitations (the app API, Homes),
 // as ai-cloud's homes service and routes do them: who may do what, how people join, how a home
 // changes hands and how it ends.
+import { JOIN_PATH } from '../../links';
 import type { CloudResponse } from '../../transport';
 import {
   accountOf,
@@ -282,7 +283,7 @@ export function createInvitation(
   };
   context.state.invitations.set(invitation.id, invitation);
   // The link that the app shares, at the cloud's public pages, as ai-cloud's join_url builds it.
-  const link = `${context.settings.pages}/join#${invitation.code}`;
+  const link = `${context.settings.pages}${JOIN_PATH}#${invitation.code}`;
   return json({ ...invitationAnswer(invitation), code: invitation.code, join_url: link }, 201);
 }
 
@@ -462,7 +463,7 @@ export function checkMayManage(member: Member): void {
   }
 }
 
-function checkOwner(member: Member): void {
+export function checkOwner(member: Member): void {
   if (member.role !== 'owner') {
     throw typed('role_required', 'only the owner may do this');
   }

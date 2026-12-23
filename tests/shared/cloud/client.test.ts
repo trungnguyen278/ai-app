@@ -677,3 +677,42 @@ test("a device's update requests: their paths and bodies, the device as it answe
   const unsupported = (await refusal(client.cancelUpdate(home.id, ROBOT, '0.8.0'))) as Refused;
   expect(unsupported.is('device_unsupported')).toBe(true);
 });
+
+test("a device's Drop In setting: its path and body, with no key, the device as it answers, and its refusals", async () => {
+  const { person, spy, cloud } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  const robot = new Robot(ROBOT);
+  await client.registerDevice(home.id, {
+    registration: await registration(client, home.id, robot),
+  });
+  const asked: boolean[] = [];
+  const session: DeviceSession = {
+    configureDropIn: async (on) => {
+      asked.push(on);
+      return { drop_in: { on } };
+    },
+  };
+  const hello = { ...HELLO, link: '3.15', drop_in: { on: false }, allowed_classes: ['privacy'] };
+  expect(cloud.connectDevice(robot.key, hello, session)).toBe('hello');
+  const turned = await client.configureDropIn(home.id, ROBOT, true);
+  expect([spy.requests.at(-1)!.method, spy.requests.at(-1)!.target]).toEqual([
+    'POST',
+    `/app/v1/homes/${home.id}/devices/${ROBOT}:configureDropIn`,
+  ]);
+  expect(JSON.parse(spy.requests.at(-1)!.body!)).toEqual({ on: true });
+  // It is idempotent, as an update request is relayed: no key, and the app reads the device.
+  expect(spy.requests.at(-1)!.headers['idempotency-key']).toBeUndefined();
+  expect(turned.drop_in).toEqual({ on: true, allowed: true });
+  expect((await client.configureDropIn(home.id, ROBOT, false)).drop_in).toEqual({
+    on: false,
+    allowed: true,
+  });
+  expect(asked).toEqual([true, false]);
+  cloud.disconnectDevice(robot.key);
+  const closed = (await refusal(client.configureDropIn(home.id, ROBOT, false))) as Refused;
+  expect([closed.status, closed.is('device_not_connected')]).toEqual([409, true]);
+  cloud.allowDropIn(false);
+  const unavailable = (await refusal(client.configureDropIn(home.id, ROBOT, true))) as Refused;
+  expect([unavailable.status, unavailable.is('drop_in_unavailable')]).toEqual([409, true]);
+});

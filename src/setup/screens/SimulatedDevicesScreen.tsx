@@ -56,7 +56,8 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
     () =>
       updater === null
         ? ''
-        : `${updater.software}:${updater.busy}:${updater.charging}:${updater.failNext}`,
+        : `${updater.software}:${updater.busy}:${updater.charging}:${updater.failNext}:` +
+          `${updater.dropIn}:${updater.privacy}`,
   );
   const { code, discriminator } = device.secret;
   const state = !device.open
@@ -97,6 +98,7 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
         />
       )}
       {updater !== null && <Updates device={device} updater={updater} />}
+      {updater !== null && <DropIn updater={updater} />}
     </View>
   );
 }
@@ -145,6 +147,31 @@ function Updates({ device, updater }: { device: SimulatedDevice; updater: Simula
         variant="plain"
         label={text('setup.simulated.install')}
         onPress={() => updater.installOnDevice()}
+      />
+    </>
+  );
+}
+
+/**
+ * What the device's own settings and its owner do to its Drop In (the cloud link 3.15, Drop In):
+ * the setting, which they turn off and never on, and the `privacy` class, which its owner allows.
+ */
+function DropIn({ updater }: { updater: SimulatedUpdater }) {
+  const text = useText();
+  return (
+    <>
+      <Switch
+        label={text('setup.simulated.drop_in')}
+        detail={text('setup.simulated.drop_in.detail')}
+        value={updater.dropIn}
+        onChange={() => updater.turnOffDropIn()}
+        disabled={!updater.dropIn}
+      />
+      <Switch
+        label={text('setup.simulated.privacy')}
+        detail={text('setup.simulated.privacy.detail')}
+        value={updater.privacy}
+        onChange={(allowed) => updater.setPrivacy(allowed)}
       />
     </>
   );

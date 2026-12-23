@@ -36,6 +36,17 @@ function variables(message: string): Set<string> {
   return new Set([...used].filter((name) => !locals.has(name)));
 }
 
+/** The functions that a message calls, by name, in its declarations too. */
+function calls(message: string): string[] {
+  const found: string[] = [];
+  visit(parseMessage(message), {
+    functionRef: (ref) => {
+      found.push(ref.name);
+    },
+  });
+  return found;
+}
+
 /** The functions of a message that set the `timeZone` option, by name. */
 function zoned(message: string): string[] {
   const found: string[] = [];
@@ -92,6 +103,15 @@ test.each(files)('no message of %s sets the timeZone option', (tag) => {
   expect(problems).toEqual([]);
 });
 
+// A date with a time is two placeholders, which the message's own words join: `:datetime` joins
+// them by a pattern that the sides' libraries choose apart (catalogs/README.md, check 2).
+test.each(files)('no message of %s uses :datetime', (tag) => {
+  const problems = Object.entries(read(tag)).flatMap(([id, message]) =>
+    calls(message).includes('datetime') ? [`${id}: uses :datetime`] : [],
+  );
+  expect(problems).toEqual([]);
+});
+
 test.each(files.filter((tag) => tag !== SOURCE))('%s translates every message', (tag) => {
   // A message missing from a translation is a warning, not an error (ADR-0002): it falls back.
   const missing = Object.keys(source).filter((id) => !(id in read(tag)));
@@ -108,6 +128,12 @@ test.each(files)("%s's messages for the phone's own system are plain text", (tag
     expect(new MessageFormat(tag, message).format()).toBe(message);
   }
   expect(Object.values(NATIVE_MESSAGES).every((id) => id in source)).toBe(true);
+});
+
+test('the functions that a message calls are found, in declarations too', () => {
+  expect(calls('Expires {$time :date length=long} at {$time :time}')).toEqual(['date', 'time']);
+  expect(calls('.local $t = {$time :datetime}\n{{{$t}}}')).toEqual(['datetime']);
+  expect(calls('Hello')).toEqual([]);
 });
 
 test('the functions that set the timeZone option are found, in declarations too', () => {

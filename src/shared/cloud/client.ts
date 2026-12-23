@@ -541,14 +541,25 @@ export class CloudClient {
     return this.updateRequest('configureUpdates', homeId, deviceId, changes);
   }
 
+  /**
+   * Turn a device's Drop In on, for the owner alone, or off, for the owner or an admin (the app
+   * API 1.17, Dropping in: Its setting). The cloud relays it as an update request, and answers
+   * with the device as the device's answer leaves it; asked again, it answers as it did.
+   */
+  async configureDropIn(homeId: string, deviceId: string, on: boolean): Promise<App.Device> {
+    return this.updateRequest('configureDropIn', homeId, deviceId, { on });
+  }
+
   // How every request goes.
 
-  /** One of a device's update requests, the custom method `method` (AIP-136). */
+  /** One of the requests that the cloud relays to a device, the custom method `method`
+   *  (AIP-136). */
   private updateRequest(
-    method: 'installUpdate' | 'cancelUpdate' | 'configureUpdates',
+    method: 'installUpdate' | 'cancelUpdate' | 'configureUpdates' | 'configureDropIn',
     homeId: string,
     deviceId: string,
-    json: App.UpdateVersionRequest | Changes<App.UpdateConfigureRequest>,
+    json:
+      App.UpdateVersionRequest | Changes<App.UpdateConfigureRequest> | App.DropInConfigureRequest,
   ): Promise<App.Device> {
     return this.body({
       operation: method,

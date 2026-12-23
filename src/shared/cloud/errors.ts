@@ -24,6 +24,7 @@ export const PROBLEMS = [
   'update_unavailable',
   'update_in_progress',
   'unknown_channel',
+  'drop_in_unavailable',
 ] as const;
 export type ProblemCode = (typeof PROBLEMS)[number];
 

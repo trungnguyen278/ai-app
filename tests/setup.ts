@@ -35,6 +35,20 @@ jest.mock('expo-network', () => ({
   getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }),
 }));
 
+// expo-local-authentication's native module is absent in Node, where jest-expo's stand-in returns
+// nothing. The phone has no lock in the tests, so it asks nothing more (ai-platform ADR-0025),
+// unless a test gives it one, which the person then passes unless the test says otherwise.
+jest.mock('expo-local-authentication', () => {
+  const actual = jest.requireActual<typeof import('expo-local-authentication')>(
+    'expo-local-authentication',
+  );
+  return {
+    ...actual,
+    getEnrolledLevelAsync: jest.fn(async () => actual.SecurityLevel.NONE),
+    authenticateAsync: jest.fn(async () => ({ success: true })),
+  };
+});
+
 // A query cache keeps an entry that no screen uses for its gcTime, 5 minutes by default where
 // TanStack Query sees a window, as it does here, and holds a timer for it all along: a timer that
 // outlives the test, and keeps Jest's worker from exiting. Every cache made through the app's one

@@ -250,6 +250,10 @@ describe('adding a profile', () => {
     expect(
       screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
     ).toBeOnTheScreen();
+    // Too long without the tag too: the length is the fault to mend.
+    await fireEvent.changeText(screen.getByTestId('profile-name'), `${'B'.repeat(101)}\u{e0041}`);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add the profile' }));
+    expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
     expect((await api.members(home.id)).members).toHaveLength(1);
   });
 

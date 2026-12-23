@@ -9,7 +9,7 @@ import { QueryClient, type QueryFilters } from '@tanstack/react-query';
 import { HOMES, HOMES_READ, homeReads, invitationsOf, membersOf } from '@/src/homes/domain/keys';
 import { codeIn } from '@/src/homes/domain/links';
 import { demotes, GIVEN_ROLES } from '@/src/homes/domain/people';
-import { mayManage, maySetRole } from '@/src/homes/domain/permissions';
+import { mayAllowDropIn, mayManage, maySetRole } from '@/src/homes/domain/permissions';
 
 // The app API's example: 32 random bytes, base64url without padding.
 const CODE = '_qkVmTR2PblWSSdl5dzV2U5KeCbtmjs4Pd7HS-vBAx4';
@@ -40,6 +40,18 @@ describe('mayManage', () => {
     [undefined, false],
   ])('%j: %j', (role, expected) => {
     expect(mayManage(role)).toBe(expected);
+  });
+});
+
+describe('mayAllowDropIn', () => {
+  test.each([
+    ['owner', true],
+    ['admin', false],
+    ['member', false],
+    ['guest', false],
+    [undefined, false],
+  ])('%j: %j', (role, expected) => {
+    expect(mayAllowDropIn(role)).toBe(expected);
   });
 });
 

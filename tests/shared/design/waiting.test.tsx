@@ -19,6 +19,18 @@ test('a shape still loading shimmers', async () => {
   expect(written(shimmer)).toHaveProperty('animationIterationCount', 'infinite');
 });
 
+test("the shimmer's light places each of its colour stops", async () => {
+  // React Native gives a stop without a position as null, which its Android side logs as
+  // "Unsupported type for radius property: Null", a stop at a time (0.88, LinearGradient.kt).
+  const { default: parsed } = jest.requireActual<{
+    default: (image: string) => readonly { colorStops: readonly { position: unknown }[] }[];
+  }>('react-native/Libraries/StyleSheet/processBackgroundImage');
+  await renderScreen(<Skeleton width={120} height={16} />);
+  const shimmer = screen.getByTestId('shimmer', { includeHiddenElements: true });
+  const [gradient] = parsed(written(shimmer).backgroundImage as string);
+  expect(gradient.colorStops.map(({ position }) => position)).toEqual(['0%', '50%', '100%']);
+});
+
 test('with reduce motion on, the shimmer stops and the shape stays', async () => {
   await renderScreen(<Skeleton width={120} height={16} />);
   await act(() => design().setMotion('reduced'));

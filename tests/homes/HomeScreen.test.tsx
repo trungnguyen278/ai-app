@@ -130,6 +130,10 @@ describe('a new home', () => {
       screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
     ).toBeOnTheScreen();
     expect(screen.queryByText('Type a name of up to 100 characters.')).toBeNull();
+    // Too long without the selector too: the length is the fault to mend.
+    await fireEvent.changeText(screen.getByTestId('home-name'), `\ufe0f${'N'.repeat(101)}`);
+    await fireEvent.press(screen.getByRole('button', { name: 'Create the home' }));
+    expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
   });
 
   test('offline, Create the home is faint, and the keyboard creates nothing; the name stays', async () => {

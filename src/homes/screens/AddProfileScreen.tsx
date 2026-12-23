@@ -6,7 +6,7 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { Button, haptic, Notice, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
-import { holdsStrays } from '@/src/shared/names';
+import { refusedForStrays } from '@/src/shared/names';
 import { accepts, type App } from '@/src/shared/protocols';
 import { Outdated, useOffline } from '@/src/shared/queries';
 
@@ -37,7 +37,9 @@ function AddProfile({ home }: { home: App.Home }) {
       haptic('error');
       setFault(
         text(
-          holdsStrays(chosen) ? 'homes.profile.name.hidden_characters' : 'homes.profile.name.error',
+          refusedForStrays(chosen)
+            ? 'homes.profile.name.hidden_characters'
+            : 'homes.profile.name.error',
         ),
       );
       return;

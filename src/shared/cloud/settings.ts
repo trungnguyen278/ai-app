@@ -33,6 +33,8 @@ export interface SimulatedSettings {
   challenge_lifetime: number;
   devices_per_home: number;
   device_answer_timeout: number;
+  /** The service's Drop In switch as the simulated cloud starts (the app API 1.17). */
+  drop_in_service: boolean;
   nonce_rate: Rate;
   invitation_rate: Rate;
   challenge_rate: Rate;

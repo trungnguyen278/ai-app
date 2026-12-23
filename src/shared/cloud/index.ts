@@ -10,6 +10,8 @@ export type {
   ChannelFile,
   Description as DeviceDescription,
   DeviceSession,
+  DropInAnswer,
+  DropInReport,
   Hello as DeviceHello,
   InstallReport,
   Release,

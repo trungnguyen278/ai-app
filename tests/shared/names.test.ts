@@ -21,6 +21,7 @@ import {
   holdsStrays,
   NAME_MAX,
   REFUSED,
+  refusedForStrays,
   SELECTORS,
   TAGS,
   typed,
@@ -231,6 +232,25 @@ describe('holdsStrays: a name with what only a paste brings', () => {
       const refused = !SELECTED.test(name) || !TAGGED.test(name);
       if (holdsStrays(name) !== refused) throw new Error(`differs: ${JSON.stringify(name)}`);
     }
+  });
+});
+
+describe('refusedForStrays: the strays are the fault that a field names', () => {
+  test.each([
+    ['Linh', false],
+    ['', false],
+    [`${at(0xfe0f)}Bi`, true],
+    [`Bi${at(0xe0041)}`, true],
+    // Accepted without the strays, at the most that a name holds.
+    [`${'B'.repeat(NAME_MAX)}${at(0xe0041)}`, true],
+    [`${at(0xfe0f)}${'B'.repeat(NAME_MAX)}`, true],
+    // Too long without them too, or blank: that fault is the one to mend.
+    [`${'B'.repeat(NAME_MAX + 1)}${at(0xe0041)}`, false],
+    [`${at(0xfe0f)}${'B'.repeat(NAME_MAX + 1)}`, false],
+    [`${at(0xfe0f)}`, false],
+    [`${at(0xe0041)}\u200b`, false],
+  ])('%j: %p', (name, refused) => {
+    expect(refusedForStrays(name)).toBe(refused);
   });
 });
 
