@@ -47,6 +47,12 @@ describe('signing in', () => {
     );
     await fireEvent.press(await screen.findByRole('button', { name: 'Sign in' }));
     expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+    // A selector first, which only a paste brings: the fault says so.
+    await fireEvent.changeText(screen.getByTestId('sign-in-name'), '\ufe0fLinh');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(
+      screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
+    ).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByTestId('sign-in-name'), 'Linh');
     await fireEvent.changeText(screen.getByTestId('sign-in-email'), 'linh@');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
@@ -221,7 +227,12 @@ describe('the account', () => {
 
 test('the header’s way to the account shows the first letter of the name, and opens it', async () => {
   const { cloud, secrets } = await signedIn('linh');
-  const catalog = new Catalog(CATALOGS, ['en'], () => {});
+  const catalog = new Catalog(
+    CATALOGS,
+    ['en'],
+    () => {},
+    () => 'UTC',
+  );
   await renderRouter(
     {
       // The catalog above the account's providers, as the strip within them speaks from it.

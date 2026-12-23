@@ -80,6 +80,19 @@ function typeName(definition) {
     .join('');
 }
 
+/**
+ * `code` with each character outside printable ASCII written as an escape, which a reviewer can
+ * see: the patterns of a name hold control characters, the characters that set the direction of
+ * text and characters that show nothing (the review checklist). Ajv's standalone code writes them
+ * only in string literals, where an escape of each UTF-16 unit means the same.
+ */
+function escaped(code) {
+  return code.replace(
+    /[^\n\x20-\x7e]/g,
+    (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
 async function format(source, file) {
   const options = await prettier.resolveConfig(file);
   return prettier.format(source, { ...options, filepath: file });
@@ -143,7 +156,7 @@ async function generate({ name, tellers, envelopes }) {
   const files = {
     [join(OUT, `${name}.ts`)]: banner + '\n' + types,
     [join(OUT, `${name}-checks.d.ts`)]: declarations,
-    [join(OUT, `${name}-checks.js`)]: banner + checks + '\n',
+    [join(OUT, `${name}-checks.js`)]: banner + escaped(checks) + '\n',
   };
   for (const [file, source] of Object.entries(files)) {
     if (file.endsWith('.ts')) {

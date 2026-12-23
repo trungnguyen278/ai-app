@@ -69,6 +69,21 @@ export const BLANK: Ranges = [
   [0xe0000, 0xe0fff],
 ];
 
+// White space, which the cloud trims from the ends of a name that it keeps: Unicode 18.0's
+// White_Space (PropList.txt). All of it shows nothing (rule 2).
+export const WHITE_SPACE: Ranges = [
+  [0x0009, 0x000d],
+  [0x0020, 0x0020],
+  [0x0085, 0x0085],
+  [0x00a0, 0x00a0],
+  [0x1680, 0x1680],
+  [0x2000, 0x200a],
+  [0x2028, 0x2029],
+  [0x202f, 0x202f],
+  [0x205f, 0x205f],
+  [0x3000, 0x3000],
+];
+
 // Rule 3, $defs/name's third pattern: the variation selectors (PropList.txt, Variation_Selector),
 // one at most after a character, and none first.
 export const SELECTORS: Ranges = [
@@ -89,6 +104,12 @@ export const FLAG_TAGS: Ranges = [
 export const CANCEL_TAG = 0xe007f;
 export const FLAG_TAGS_MIN = 3;
 export const FLAG_TAGS_MAX = 7;
+
+// The UTF-16 code units of the surrogates, which a string holds alone only if it is broken, and
+// which UTF-8 cannot encode (ADR-0014).
+const SURROGATES: readonly [number, number] = [0xd800, 0xdfff];
+// What stands in for one: U+FFFD, the replacement character.
+const REPLACEMENT = '\ufffd';
 
 /** Whether `ranges` hold the code point `code`. */
 export function holds(ranges: Ranges, code: number): boolean {
@@ -127,12 +148,77 @@ export function shown(value: string): string | null {
  * What a field keeps of a name as a person types or pastes it: `text` without the characters of
  * rule 1, as a browser's text field strips line breaks from its value (HTML, the value
  * sanitization algorithm). The app's checks refuse the rest before it sends (ADR-0021,
- * decision 4).
+ * decision 4). A lone surrogate, which only a broken paste holds and no JSON that the app sends
+ * may (ADR-0014), becomes U+FFFD, as Web IDL makes a string one that UTF-8 can encode
+ * (`USVString`) and `String.prototype.toWellFormed` does.
  */
 export function typed(text: string): string {
   let kept = '';
   for (const character of text) {
-    if (!holds(REFUSED, codeOf(character))) kept += character;
+    const code = codeOf(character);
+    if (holds([SURROGATES], code)) {
+      kept += REPLACEMENT;
+    } else if (!holds(REFUSED, code)) {
+      kept += character;
+    }
   }
   return kept;
+}
+
+/**
+ * Whether `name` holds a variation selector or a tag where rules 3 and 4 allow none: a selector
+ * first or after another selector, or a tag outside a flag. They show nothing, and a person
+ * meets them only in a paste, so a field's fault says so.
+ */
+export function holdsStrays(name: string): boolean {
+  return selected(untagged(name)) !== name;
+}
+
+/** `text` without the tags outside a flag (rule 4): a flag keeps its own. */
+export function untagged(text: string): string {
+  const characters = [...text];
+  let kept = '';
+  let at = 0;
+  while (at < characters.length) {
+    const flag = flagAt(characters, at);
+    if (flag > 0) {
+      kept += characters.slice(at, at + flag).join('');
+      at += flag;
+    } else {
+      if (!holds(TAGS, codeOf(characters[at]))) kept += characters[at];
+      at += 1;
+    }
+  }
+  return kept;
+}
+
+/** `text` without each variation selector that starts it or follows another selector (rule 3). */
+export function selected(text: string): string {
+  let kept = '';
+  let last: number | undefined;
+  for (const character of text) {
+    const code = codeOf(character);
+    if (holds(SELECTORS, code) && (last === undefined || holds(SELECTORS, last))) continue;
+    kept += character;
+    last = code;
+  }
+  return kept;
+}
+
+/** How many characters of `characters` a flag takes from `at`, which keeps its tags: U+1F3F4,
+ *  3 to 7 tags of digits and small letters, then U+E007F (UTS #51, Annex C.1); 0 if none starts
+ *  there. */
+function flagAt(characters: readonly string[], at: number): number {
+  if (codeOf(characters[at]) !== FLAG) return 0;
+  let tags = 0;
+  while (at + 1 + tags < characters.length && holds(FLAG_TAGS, codeOf(characters[at + 1 + tags]))) {
+    tags += 1;
+  }
+  const end = at + 1 + tags;
+  return tags >= FLAG_TAGS_MIN &&
+    tags <= FLAG_TAGS_MAX &&
+    end < characters.length &&
+    codeOf(characters[end]) === CANCEL_TAG
+    ? tags + 2
+    : 0;
 }

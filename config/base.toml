@@ -9,12 +9,14 @@
 name = "AI App"
 # Expo's name for the project, in its tools and links.
 slug = "ai-app"
-# The scheme of the app's own links, such as aiapp://homes.
-scheme = "aiapp"
-# The app's identity in the stores. It can still change until the first release in a store,
-# and never after it.
-android_package = "io.github.trungnguyen278.aiapp"
-ios_bundle_identifier = "io.github.trungnguyen278.aiapp"
+# The scheme of the app's own links, such as vn.io.orbitai.app://join#<code>, which the cloud's
+# join page opens: the app's identifier, the house domain reversed (ai-platform's ADR-0022,
+# decision 4; RFC 7595, 3.8).
+scheme = "vn.io.orbitai.app"
+# The app's identity in the stores, the scheme's name too. It can still change until the first
+# release in a store, and never after it.
+android_package = "vn.io.orbitai.app"
+ios_bundle_identifier = "vn.io.orbitai.app"
 
 [studio]
 # The studio shows every token, component and motion of the design system, in both themes
@@ -142,6 +144,14 @@ follow_after_request = 10
 # as https://cloud.example. A real cloud is named only on the machine that builds the app, in
 # config/local.toml or in AI_APP_CLOUD_ADDRESS (.env.example), never in a committed file.
 address = "simulated"
+# The host of the links that open the app, the cloud's public pages': the host of each
+# invitation's join_url, such as orbitai.io.vn, from which the build claims https://<host>/join,
+# with Android's verified intent filter and iOS's associated domain (ai-platform's ADR-0022,
+# decisions 3 and 5). Set only beside a real cloud's https:// address, on the machine that builds
+# a release, in config/local.toml or in AI_APP_LINKS_HOST (.env.example), never in a committed
+# file, since the host's files name the release alone. Empty, as here, the app claims no host,
+# and a link opens the cloud's page, whose button opens the app by its scheme.
+links_host = ""
 # Whether that address may be http://, without TLS: only to a developer's own machine (SEC-1).
 # A build whose address is http:// lets Android and iOS reach its host, and no other, that way.
 plain_http = false
@@ -182,8 +192,8 @@ refresh_idle = 7_776_000
 # Seconds after its first use within which a refresh token refreshes again, while its
 # replacement is unused: a retry after a lost answer (ai-platform ADR-0011).
 refresh_reuse = 60
-# Seconds since it was issued within which an ID token may delete its account or a home, or
-# hand a home over.
+# Seconds since it was issued within which an ID token may delete its account or a home, hand a
+# home over, or link or remove an identity.
 recent_sign_in = 300
 # Seconds a retry with an Idempotency-Key gets the first answer: 24 hours.
 idempotency_retention = 86_400
@@ -201,6 +211,10 @@ id_token_lifetime = 600
 # its registration names. Simulated devices reach the simulated cloud in memory, so it is a
 # name under .invalid, which never resolves (RFC 6761, 6.4).
 server = "https://simulated.invalid"
+# The address of the cloud's public pages, which each invitation's join_url starts with (the app
+# API 1.16, Invitations), as ai-cloud's [join] address. Under .invalid too: the link that the
+# development app shares opens nothing, and a person joins with its QR code, or the link pasted.
+pages = "https://simulated.invalid"
 # Seconds a challenge to register a device is valid: as AWS IoT's claim certificates.
 challenge_lifetime = 300
 # How many devices a home may have: as SmartThings.

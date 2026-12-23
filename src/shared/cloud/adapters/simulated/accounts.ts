@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The simulated cloud's signing in, sessions, account and identities (the app API, Signing in,
 // The account and Development), as ai-cloud's accounts service and routes do them.
+import { Catalog, CATALOGS } from '@/src/shared/catalog';
 import { checked, ProtocolError } from '@/src/shared/protocols';
 
 import { ACCESS_TOKEN_TYPE, REFRESH, TOKEN_EXCHANGE } from '../../http';
@@ -26,6 +27,7 @@ import {
   MAX_IDENTITIES,
   newToken,
   sorted,
+  trimmedIfGiven,
   uuid,
   type Account,
   type Identity,
@@ -33,6 +35,9 @@ import {
   type Session,
 } from './model';
 import { checkedForm, empty, json, oauthError, problem, typed, type Incoming } from './wire';
+
+// The cloud's word for a person, the name of an account whose first sign-in gives none.
+const UNNAMED_PERSON = 'cloud.simulated.unnamed.person';
 
 // The one phone the simulated cloud serves: every nonce counts against it (SEC-15).
 const PHONE = 'phone';
@@ -52,9 +57,10 @@ export function token(context: Context, request: Incoming): CloudResponse {
   const form = request.form();
   const grant = form.grant_type;
   if (grant === TOKEN_EXCHANGE) {
-    // A label that breaks the rules of a name is refused as the form is, with invalid_request.
+    // A label that breaks the rules of a name is refused as the form is, with invalid_request,
+    // and one that meets them is kept trimmed.
     const fields = checkedForm('token_exchange_request', form);
-    const label = fields.session_label;
+    const label = trimmedIfGiven(fields.session_label);
     checkClient(context, fields.client_id);
     return exchange(
       context,
@@ -93,15 +99,12 @@ function exchange(
   const email = emailFor(claims.email);
   let account = state.accountOf(claims.provider, claims.subject);
   if (account === undefined) {
-    const displayName = displayNameFor(claims);
-    if (displayName === undefined) {
-      throw oauthError('invalid_grant', 'the ID token gives neither a name nor an email');
-    }
+    const languages: string[] = [];
     account = {
       id: context.ids.next(),
-      displayName,
+      displayName: displayNameFor(claims) ?? unnamedPerson(languages),
       email,
-      languages: [],
+      languages,
       identities: [identityOf(context, claims, email)],
       createTime: now,
       version: 1,
@@ -240,13 +243,31 @@ function emailFor(email: string | undefined): string | undefined {
 
 /** The name an account starts with: the provider's, or else its email before the @, each cleaned
  *  as the cloud keeps a name that it did not check (the app API's Names); none if neither shows
- *  anything, and the sign-in fails. */
+ *  anything. */
 function displayNameFor(claims: IdTokenClaims): string | undefined {
   let kept = cleaned(claims.name ?? '');
   if (kept === null && claims.email) {
     kept = cleaned(claims.email.split('@')[0]);
   }
   return kept ?? undefined;
+}
+
+/**
+ * The name of an account whose first sign-in gives no name, and no email that shows something
+ * before the @: the cloud's word for a person, in the first of the account's `languages` that the
+ * catalogs have, or else in English, so in English, as a new account has none (the app API 1.15,
+ * Names; ai-cloud's accounts service). A sign-in never fails for want of a name.
+ */
+function unnamedPerson(languages: readonly string[]): string {
+  const catalog = new Catalog(
+    CATALOGS,
+    languages,
+    (id, language) => {
+      throw new Error(`the simulated cloud's message ${id} did not format in ${language}`);
+    },
+    () => undefined,
+  );
+  return catalog.plainText(UNNAMED_PERSON);
 }
 
 function identityOf(context: Context, claims: IdTokenClaims, email: string | undefined): Identity {
@@ -270,7 +291,7 @@ export function changeAccount(context: Context, request: Incoming): CloudRespons
   const changes = request.json('account_update');
   const account = accountOf(context, principal);
   checkEtag(request, changes.etag, etag(account.version), 'the account');
-  account.displayName = changes.display_name ?? account.displayName;
+  account.displayName = trimmedIfGiven(changes.display_name) ?? account.displayName;
   account.languages = changes.languages ?? account.languages;
   account.version += 1;
   return accountAnswer(account);
@@ -280,7 +301,7 @@ export function deleteAccount(context: Context, request: Incoming): CloudRespons
   const principal = authenticate(context, request);
   const body = request.json('id_token_request');
   const account = accountOf(context, principal);
-  recentSignIn(context, account, body.id_token, body.authorization_code);
+  recentSignIn(context, account, body.id_token);
   removeFromHomes(context, account.id);
   for (const session of [...context.state.sessions.values()]) {
     if (session.accountId === account.id) context.state.endSession(session.id);
@@ -312,9 +333,15 @@ function identityAnswer(identity: Identity) {
 
 // Identities.
 
+/**
+ * Link the identity of `id_token`, once `account_id_token` shows a fresh sign-in with one
+ * that is the account's already: that one is checked before `id_token` is read (the app API,
+ * Identities), as ai-cloud's `link_identity` does.
+ */
 export function linkIdentity(context: Context, request: Incoming): CloudResponse {
   const principal = authenticate(context, request);
-  const body = request.json('id_token_request');
+  const body = request.json('identity_link_request');
+  recentSignIn(context, accountOf(context, principal), body.account_id_token);
   let claims: IdTokenClaims;
   try {
     claims = verify(context, body.id_token, body.authorization_code);
@@ -339,8 +366,14 @@ export function linkIdentity(context: Context, request: Incoming): CloudResponse
   return json(identityAnswer(identity), 201);
 }
 
+/**
+ * Remove one of the account's identities, once `id_token` shows a fresh sign-in with one that
+ * stays. The last one is refused before that is read (the app API, Identities), as ai-cloud's
+ * `remove_identity` does.
+ */
 export function removeIdentity(context: Context, request: Incoming, [id]: string[]): CloudResponse {
   const principal = authenticate(context, request);
+  const body = request.json('id_token_request');
   const identityId = uuid(id);
   const account = accountOf(context, principal);
   const index = account.identities.findIndex((identity) => identity.id === identityId);
@@ -350,6 +383,8 @@ export function removeIdentity(context: Context, request: Incoming, [id]: string
   if (account.identities.length === 1) {
     throw typed('last_identity', "this is the account's only way to sign in");
   }
+  const staying = account.identities.filter((identity) => identity.id !== identityId);
+  recentSignIn(context, { ...account, identities: staying }, body.id_token);
   account.identities.splice(index, 1);
   account.version += 1;
   return empty(204);
@@ -390,6 +425,18 @@ export function endSession(context: Context, request: Incoming, [id]: string[]):
     throw problem(404, 'no such session in the account');
   }
   context.state.endSession(session.id);
+  return empty(204);
+}
+
+/** End every session of the account but the one that asks, also when there is none (the app
+ *  API, Sessions): their refresh tokens and access tokens stop working at once. */
+export function endOtherSessions(context: Context, request: Incoming): CloudResponse {
+  const principal = authenticate(context, request);
+  for (const session of [...context.state.sessions.values()]) {
+    if (session.accountId === principal.accountId && session.id !== principal.sessionId) {
+      context.state.endSession(session.id);
+    }
+  }
   return empty(204);
 }
 

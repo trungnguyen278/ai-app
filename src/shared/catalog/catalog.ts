@@ -20,6 +20,11 @@ export type Catalogs = Readonly<Record<string, Messages>>;
 export type Values = Readonly<Record<string, unknown>>;
 /** Told of a message that would not format: its ID and language, never its values. */
 export type OnFailure = (id: string, language: string) => void;
+/**
+ * The reader's time zone, by its IANA name, which Intl takes, as it is when a text is made:
+ * `undefined` for the host's own.
+ */
+export type TimeZone = () => string | undefined;
 
 /** Whether a message's values are isolated from the text around them (MF2's bidiIsolation). */
 type Isolation = 'default' | 'none';
@@ -87,11 +92,15 @@ export class Catalog {
   private readonly locales: ReadonlyMap<string, readonly string[]>;
   private readonly formats = new Map<string, Format>();
 
-  /** The catalogs, for a person who prefers `preferred`: BCP 47 tags, most preferred first. */
+  /**
+   * The catalogs, for a person who prefers `preferred`: BCP 47 tags, most preferred first, who
+   * reads an instant in `timeZone`.
+   */
   constructor(
     private readonly catalogs: Catalogs,
     preferred: readonly string[],
     private readonly onFailure: OnFailure,
+    private readonly timeZone: TimeZone,
   ) {
     const tags = byCase(Object.keys(catalogs));
     this.languages = languageChain(preferred, Object.keys(catalogs));
@@ -122,7 +131,7 @@ export class Catalog {
   }
 
   private formatted(id: string, given: Values, isolation: Isolation): string {
-    const values = shownValues(given);
+    const values = shownValues(given, this.timeZone);
     for (const language of this.languages) {
       const source = this.catalogs[language]?.[id];
       if (source === undefined) continue;
@@ -156,13 +165,30 @@ export class Catalog {
  * amends ADR-0020's decision 2): a line break as a space, and without the characters that could
  * end its isolation or turn the message around. A caller gives a value that shows something, its
  * kind's fallback if need be (the app API's Names): one that shows nothing is left out, as a
- * missing value is, and the message fails.
+ * missing value is, and the message fails. Each `Date`, an instant, in `timeZone`.
  */
-function shownValues(values: Values): Record<string, unknown> {
+function shownValues(values: Values, timeZone: TimeZone): Record<string, unknown> {
   const shows: Record<string, unknown> = {};
+  let zone: { name: string | undefined } | undefined;
   for (const [key, value] of Object.entries(values)) {
-    const kept = typeof value === 'string' ? shown(value) : value;
+    let kept: unknown = value;
+    if (typeof value === 'string') {
+      kept = shown(value);
+    } else if (value instanceof Date) {
+      zone ??= { name: timeZone() };
+      kept = inZone(value, zone.name);
+    }
     if (kept !== null) shows[key] = kept;
   }
   return shows;
+}
+
+/**
+ * `instant` as MF2 takes one in a zone: its date/time override option `timeZone`, from the
+ * operand (LDML 49, Date and Time Override Options), which messageformat reads from `options`
+ * and formats with in each expression, since it would otherwise format in the host's zone and a
+ * message sets none (the catalogs' README, Messages).
+ */
+function inZone(instant: Date, timeZone: string | undefined) {
+  return { valueOf: () => instant, options: { timeZone } };
 }

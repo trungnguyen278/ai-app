@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // JSON that every side can hold (ai-platform's ADR-0014): what the app reads of every protocol,
-// and what its simulated sides read of the app's. It is I-JSON (RFC 7493) without U+0000, and
-// nests at most 64 levels deep. ai-robot's `read_json` (software/src/ai_robot/core/data.py) and
-// ai-cloud's read the same way, so that every side refuses the same texts.
+// what its simulated sides read of the app's, and what the app writes. It is I-JSON (RFC 7493)
+// without U+0000, and nests at most 64 levels deep. ai-robot's `read_json`
+// (software/src/ai_robot/core/data.py) and ai-cloud's read the same way, so that every side
+// refuses the same texts.
 
 /** How deep arrays and objects nest at most, the outermost counted (ADR-0014, decision 3). */
 export const JSON_DEPTH = 64;
@@ -90,6 +91,32 @@ export function readJson(text: string): unknown {
     }
   }
   return value;
+}
+
+/**
+ * `value` as a JSON text that every side can hold, as the app writes each one it sends: every
+ * side sends only I-JSON (ADR-0014, decision 1), which `readJson` reads. `JsonError` for a value
+ * that holds a U+0000 or a lone surrogate in a name or a string, which `JSON.stringify` writes
+ * as an escape that every receiver refuses, a number that is not finite, which it writes as
+ * `null`, or arrays and objects nested deeper than `JSON_DEPTH`, the outermost counted.
+ */
+export function writeJson(value: unknown): string {
+  const pending: [unknown, number][] = [[value, 0]];
+  while (pending.length > 0) {
+    const [item, depth] = pending.pop()!;
+    if (typeof item === 'string') {
+      if (!holdable(item)) throw new JsonError('holds a U+0000 or a lone surrogate');
+    } else if (typeof item === 'number') {
+      if (!Number.isFinite(item)) throw new JsonError('holds a number that is not finite');
+    } else if (typeof item === 'object' && item !== null) {
+      if (depth === JSON_DEPTH) throw new JsonError(`nests deeper than ${JSON_DEPTH}`);
+      for (const [name, each] of Object.entries(item)) {
+        if (!Array.isArray(item)) pending.push([name, depth + 1]);
+        pending.push([each, depth + 1]);
+      }
+    }
+  }
+  return JSON.stringify(value);
 }
 
 /** How deep `text` nests at most: its brackets outside its strings, as JSON reads them. */

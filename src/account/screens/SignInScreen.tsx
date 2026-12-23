@@ -18,6 +18,7 @@ import {
   TextField,
   type FieldInput,
 } from '@/src/shared/design';
+import { holdsStrays } from '@/src/shared/names';
 import { accepts } from '@/src/shared/protocols';
 import { useOffline } from '@/src/shared/queries';
 
@@ -86,7 +87,9 @@ function DevelopmentSignIn() {
     const displayName = name.trim();
     const address = email.trim();
     const found = {
-      name: accepts('name', displayName) ? undefined : text('sign_in.name.error'),
+      name: accepts('name', displayName)
+        ? undefined
+        : text(holdsStrays(displayName) ? 'sign_in.name.hidden_characters' : 'sign_in.name.error'),
       email: address === '' || accepts('email', address) ? undefined : text('sign_in.email.error'),
     };
     setFaults(found);

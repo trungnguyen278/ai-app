@@ -477,6 +477,18 @@ test('a device has the name it came with, or none, and a nameless one takes the 
   expect([kept.status, kept.body.name, kept.body.etag]).toEqual([200, 'Robot', 'W/"2"']);
 });
 
+test("a device's name is kept trimmed, from its registration and from a rename", async () => {
+  const sim = await withHome();
+  const device = robot(1);
+  const added = await sim.add(device, ' Robot\u00a0');
+  expect(added.body.name).toBe('Robot');
+  const renamed = await sim.send('PATCH', `${sim.devices()}/${device.id}`, {
+    token: sim.linh.access,
+    json: { name: '\u3000Bi ' },
+  });
+  expect(renamed.body.name).toBe('Bi');
+});
+
 test('renaming a device takes its etag, as 1.6 its If-Match, and connecting changes no etag', async () => {
   const sim = await withHome();
   const device = robot(1);

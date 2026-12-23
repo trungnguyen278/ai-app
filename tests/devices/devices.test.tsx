@@ -540,11 +540,19 @@ describe('renaming', () => {
     await look(at, 'linh', bi.id);
     await fireEvent.changeText(screen.getByTestId('device-name'), 'Bi\nBo\u202e');
     expect(screen.getByTestId('device-name').props.value).toBe('BiBo');
-    for (const name of ['\u200b', 'Bi\ufe0f\ufe0f', 'Bi\u{e0041}']) {
+    // A name that shows nothing is no name; selectors and tags where none may be come from a
+    // paste, and the fault says so.
+    const hidden = 'This name contains hidden characters. Type it instead of pasting it.';
+    const faults = [
+      ['\u200b', 'Type a name of up to 100 characters.'],
+      ['Bi\ufe0f\ufe0f', hidden],
+      ['Bi\u{e0041}', hidden],
+    ];
+    for (const [name, fault] of faults) {
       await fireEvent.changeText(screen.getByTestId('device-name'), name);
       expect(screen.getByTestId('device-name').props.value).toBe(name);
       await fireEvent.press(screen.getByRole('button', { name: SAVE }));
-      expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+      expect(screen.getByText(fault)).toBeOnTheScreen();
     }
     expect(await at.names()).toEqual(['Bi']);
   });

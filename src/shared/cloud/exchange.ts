@@ -8,6 +8,7 @@ import {
   ProtocolError,
   readJson,
   utf8Text,
+  writeJson,
   type AppBody,
   type AppDefinition,
 } from '@/src/shared/protocols';
@@ -101,11 +102,25 @@ function request(call: Call<AppDefinition | null>): CloudRequest {
     body = formEncode(call.form);
   } else if (call.json !== undefined) {
     headers['content-type'] = JSON_TYPE;
-    body = JSON.stringify(call.json);
+    body = written(call.operation, call.json);
   }
   if (call.bearer !== undefined) headers.authorization = bearer(call.bearer);
   if (call.key !== undefined) headers['idempotency-key'] = quoted(call.key);
   return { method: call.method, target: withQuery(call.path, call.query), headers, body };
+}
+
+/**
+ * `value` as the JSON text of a request, written as every text the app sends is (ADR-0014): one
+ * that no side could hold, as a name with a lone surrogate from a broken paste, is not sent, and
+ * is `ProtocolError`, named after `operation`.
+ */
+function written(operation: string, value: unknown): string {
+  try {
+    return writeJson(value);
+  } catch (error) {
+    if (!(error instanceof JsonError)) throw error;
+    throw new ProtocolError(operation, '/', error.message);
+  }
 }
 
 /**

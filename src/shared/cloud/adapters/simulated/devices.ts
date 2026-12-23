@@ -21,6 +21,8 @@ import {
   etag,
   instant,
   newToken,
+  trimmed,
+  trimmedIfGiven,
   type Device,
   type DeviceSession,
   type Hello,
@@ -87,7 +89,12 @@ export function registerDevice(context: Context, request: Incoming, [id]: string
   let answer: CloudResponse;
   let shown: string | undefined;
   try {
-    const { device, added } = bind(context, view.home.id, body.registration, body.name);
+    const { device, added } = bind(
+      context,
+      view.home.id,
+      body.registration,
+      trimmedIfGiven(body.name),
+    );
     answer = json(deviceAnswer(context, device), added ? 201 : 200);
     shown = device.id;
   } catch (error) {
@@ -176,7 +183,7 @@ export function renameDevice(context: Context, request: Incoming, ids: string[])
   checkMayManage(inHome(context, homeId, principal).member);
   const device = deviceIn(context, homeId, deviceId);
   checkEtag(request, brought, etag(device.version), 'the device');
-  device.name = name;
+  device.name = trimmed(name);
   device.version += 1;
   return json(deviceAnswer(context, device));
 }

@@ -20,6 +20,10 @@ import { parse } from 'smol-toml';
 export const ENVIRONMENT_VARIABLE = 'AI_APP_ENVIRONMENT';
 // The cloud a build talks to, set on the machine that builds it (ADR-0004, decision 6).
 export const CLOUD_ADDRESS_VARIABLE = 'AI_APP_CLOUD_ADDRESS';
+// Beside it, the host of the links that open the app (ai-platform's ADR-0022, decision 5).
+export const LINKS_HOST_VARIABLE = 'AI_APP_LINKS_HOST';
+// The path of an invitation's link on that host (the app API 1.16, Invitations).
+const JOIN_PATH = '/join';
 
 const CONFIG_DIR = join(__dirname, 'config');
 const LOCALES_DIR = join(__dirname, 'locales');
@@ -54,6 +58,7 @@ export interface Settings {
   devices: { update_poll: number; follow_after_request: number };
   cloud: {
     address: string;
+    links_host: string;
     plain_http: boolean;
     client_id: string;
     timeout: number;
@@ -75,6 +80,7 @@ export interface Settings {
       invitations_per_home: number;
       id_token_lifetime: number;
       server: string;
+      pages: string;
       challenge_lifetime: number;
       devices_per_home: number;
       device_answer_timeout: number;
@@ -101,8 +107,8 @@ export function runtimeSettings(settings: Settings) {
 }
 
 /**
- * The settings of `environment`, from the files of `directory`, then the cloud's address from
- * `variables` if they name one, checked.
+ * The settings of `environment`, from the files of `directory`, then the cloud's address and
+ * its links' host from `variables` if they name them, checked.
  */
 export function loadSettings(
   environment: string | undefined,
@@ -130,6 +136,10 @@ export function loadSettings(
   if (address) {
     settings = merge(settings, { cloud: { address } });
   }
+  const linksHost = variables[LINKS_HOST_VARIABLE];
+  if (linksHost) {
+    settings = merge(settings, { cloud: { links_host: linksHost } });
+  }
   const schema = JSON.parse(readFileSync(join(directory, 'schema.json'), 'utf8'));
   const validate = new Ajv2020({ allErrors: true }).compile<Settings>(schema);
   if (!validate(settings)) {
@@ -145,6 +155,13 @@ export function loadSettings(
     throw new Error(
       'configuration: /cloud/address is http://, which only cloud.plain_http allows, to a ' +
         "developer's own machine (SEC-1)",
+    );
+  }
+  // Android and Apple read the files that a host's links need over HTTPS alone (ai-platform's
+  // ADR-0022, Context): a build that claims a host talks to a cloud there.
+  if (settings.cloud.links_host && !settings.cloud.address.startsWith('https://')) {
+    throw new Error(
+      "configuration: /cloud/links_host is set, which needs a real cloud's https:// address",
     );
   }
   // The app API's limit on the cloud's wait for a device (Limits): a device's page follows a
@@ -240,6 +257,28 @@ export function nativeLocales(
     if (Object.keys(ios).length > 0) locales[language] = { ios };
   }
   return locales;
+}
+
+/**
+ * What a build that claims `host` adds to each platform, so that an invitation's link there,
+ * https://<host>/join#<code>, opens the app without a page (ai-platform's ADR-0022, decisions 3
+ * and 5): Android's intent filter, verified, for that path alone, and iOS's associated domain.
+ * Expo's guides to Android App Links and iOS Universal Links write them so (read 2026-12-23).
+ */
+export function appLinks(host: string) {
+  return {
+    android: {
+      intentFilters: [
+        {
+          action: 'VIEW',
+          autoVerify: true,
+          data: [{ scheme: 'https', host, path: JOIN_PATH }],
+          category: ['BROWSABLE', 'DEFAULT'],
+        },
+      ],
+    },
+    ios: { associatedDomains: [`applinks:${host}`] },
+  };
 }
 
 /**
@@ -351,6 +390,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     }
     return text;
   };
+  // A build with no links' host claims none, as the development app.
+  const links = settings.cloud.links_host ? appLinks(settings.cloud.links_host) : undefined;
   const plainHttp = host && {
     NSAppTransportSecurity: appTransportSecurity(host),
     NSLocalNetworkUsageDescription: reason('NSLocalNetworkUsageDescription'),
@@ -363,9 +404,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     version,
     // The app follows the phone's light or dark appearance (ADR-0003).
     userInterfaceStyle: 'automatic',
-    android: { package: app.android_package },
+    android: { package: app.android_package, ...links?.android },
     ios: {
       bundleIdentifier: app.ios_bundle_identifier,
+      ...links?.ios,
       // What iOS shows of the app in the person's language, from `locales` (Expo's guide to
       // localization asks for both). A developer's own cloud over http:// is allowed (SEC-1).
       infoPlist: { CFBundleAllowMixedLocalizations: true, ...plainHttp },

@@ -3,16 +3,13 @@
 // sessions, homes, invitations and devices (the app API, README), as ai-cloud keeps them.
 import { base64url, cryptoRandom, fromBase64url, type Random } from '@/src/shared/bytes';
 import {
-  CANCEL_TAG,
-  FLAG,
-  FLAG_TAGS,
-  FLAG_TAGS_MAX,
-  FLAG_TAGS_MIN,
   holds,
   NAME_MAX,
+  selected,
   SELECTORS,
   shown,
-  TAGS,
+  untagged,
+  WHITE_SPACE,
 } from '@/src/shared/names';
 
 import type { CloudResponse } from '../../transport';
@@ -457,8 +454,31 @@ export function etagMatches(ifMatch: string, tag: string): boolean {
 }
 
 /**
+ * `name` as the cloud keeps every name and label: without the white space and the variation
+ * selectors that start it, before its first other character, and without the white space that
+ * ends it (the app API's Names; ai-cloud's `shared/names.py`). A name that meets `$defs/name`
+ * still does: the trim removes only characters that show nothing, leaves no selector first, and
+ * moves none of the others.
+ */
+export function trimmed(name: string): string {
+  const characters = [...name];
+  let first = 0;
+  while (first < characters.length && (white(characters[first]) || selector(characters[first]))) {
+    first += 1;
+  }
+  let end = characters.length;
+  while (end > first && white(characters[end - 1])) end -= 1;
+  return characters.slice(first, end).join('');
+}
+
+/** `trimmed(name)`, or `undefined` for a name that a request leaves out. */
+export function trimmedIfGiven(name: string | undefined): string | undefined {
+  return name === undefined ? undefined : trimmed(name);
+}
+
+/**
  * `name` as the cloud keeps a name that it did not check: cut to `NAME_MAX` characters, shown,
- * then without the tags outside a flag, and then without each selector that starts it or follows
+ * then without the tags outside a flag, trimmed, and then without each selector that follows
  * another selector, so that it meets `$defs/name`. `null` when it shows nothing, for which the
  * caller takes what a missing name of its kind takes (the app API's Names; ai-cloud's
  * `shared/names.py`).
@@ -466,50 +486,14 @@ export function etagMatches(ifMatch: string, tag: string): boolean {
 export function cleaned(name: string): string | null {
   const shows = shown([...name].slice(0, NAME_MAX).join(''));
   if (shows === null) return null;
-  const characters = [...shows];
-  const kept: string[] = [];
-  let at = 0;
-  while (at < characters.length) {
-    const flag = flagAt(characters, at);
-    if (flag > 0) {
-      kept.push(...characters.slice(at, at + flag));
-      at += flag;
-      continue;
-    }
-    const character = characters[at];
-    at += 1;
-    const code = codeOf(character);
-    if (holds(TAGS, code)) continue;
-    if (
-      holds(SELECTORS, code) &&
-      (kept.length === 0 || holds(SELECTORS, codeOf(kept[kept.length - 1])))
-    ) {
-      continue;
-    }
-    kept.push(character);
-  }
-  // Tags and selectors show nothing, so what showed something still does.
-  return kept.join('');
+  // Tags, white space and selectors show nothing, so what showed something still does.
+  return selected(trimmed(untagged(shows)));
 }
 
-/** How many characters of `characters` a flag takes from `at`, which keeps its tags: U+1F3F4,
- *  3 to 7 tags of digits and small letters, then U+E007F (UTS #51, Annex C.1); 0 if none starts
- *  there. */
-function flagAt(characters: readonly string[], at: number): number {
-  if (codeOf(characters[at]) !== FLAG) return 0;
-  let tags = 0;
-  while (at + 1 + tags < characters.length && holds(FLAG_TAGS, codeOf(characters[at + 1 + tags]))) {
-    tags += 1;
-  }
-  const end = at + 1 + tags;
-  return tags >= FLAG_TAGS_MIN &&
-    tags <= FLAG_TAGS_MAX &&
-    end < characters.length &&
-    codeOf(characters[end]) === CANCEL_TAG
-    ? tags + 2
-    : 0;
+function white(character: string): boolean {
+  return holds(WHITE_SPACE, character.codePointAt(0) ?? 0);
 }
 
-function codeOf(character: string): number {
-  return character.codePointAt(0) ?? 0;
+function selector(character: string): boolean {
+  return holds(SELECTORS, character.codePointAt(0) ?? 0);
 }

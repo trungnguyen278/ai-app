@@ -252,7 +252,8 @@ class Replay {
         this.learn(each, (answered as unknown[])[index], `${where}/${index}`),
       );
     } else {
-      expect([where, answered]).toEqual([where, expected]);
+      // A value that holds one the cloud made up, such as an invitation's link with its code.
+      expect([where, answered]).toEqual([where, this.ours(expected)]);
     }
   }
 
@@ -313,10 +314,12 @@ class Replay {
   }
 
   /** The example's ID tokens, made again by the simulated providers: the same person, with the
-   *  cloud's nonce. Those the cloud made itself, the development provider's, it knows. */
+   *  cloud's nonce, and Apple's authorization code where the example sends one, beside the
+   *  identity that a request adds. Those the cloud made itself, the development provider's, it
+   *  knows. */
   idTokens(body: Body): Body {
     const result = { ...body };
-    for (const field of ['subject_token', 'id_token']) {
+    for (const field of ['subject_token', 'id_token', 'account_id_token']) {
       const token = body[field];
       if (typeof token !== 'string' || this.known.has(token)) continue;
       const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
@@ -327,7 +330,9 @@ class Replay {
         this.ours(claims.nonce as string),
       );
       result[field] = made.idToken;
-      if (made.authorizationCode !== undefined) result.authorization_code = made.authorizationCode;
+      if (field !== 'account_id_token' && 'authorization_code' in body) {
+        result.authorization_code = made.authorizationCode;
+      }
     }
     return result;
   }
@@ -476,7 +481,8 @@ test('account.json: identities, sessions, the last identity, and an account that
 });
 
 test('homes.json: a home, its people, an invitation, handing it over and deleting it', async () => {
-  const replay = new Replay('linh');
+  // The example's public pages, which its invitations' links start with.
+  const replay = new Replay('linh', { pages: 'https://pages.cloud.example' });
   await replay.signIn('linh', { ...LINH, subject: '109876543210987654321' }, 'Pixel 8');
   await replay.signIn(
     'minh',
@@ -500,6 +506,14 @@ test('homes.json: a home, its people, an invitation, handing it over and deletin
     'The old owner leaves': 'linh',
     'The new owner, the last': 'minh',
   });
+});
+
+test('names.json: a name that ends with a space, and a home whose name starts with one, kept trimmed', async () => {
+  const replay = new Replay('linh');
+  await replay.signIn('linh', { ...LINH, subject: '109876543210987654321' }, 'Pixel 8');
+  // Her languages, as the example has them, which make her account's etag W/"2".
+  await replay.call('PATCH', '/app/v1/account', { languages: ['vi', 'en'] });
+  await replay.run(example('names'), {});
 });
 
 test('devices.json: a robot set up, named, read, taken back after it lost what it kept, and removed', async () => {

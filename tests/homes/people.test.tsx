@@ -24,9 +24,10 @@ jest.mock('expo-router', () => ({
 
 const HOME = { name: 'Nhà Linh', time_zone: 'Asia/Ho_Chi_Minh', languages: ['vi'] };
 // The cloud's time stands still, so that an invitation's expiry reads the same every run: three
-// days on, in the phone's time zone, which is UTC in the tests (jest.config.js).
+// days on, in the phone's time zone, which is UTC in the tests (tests/render.tsx). Its date and its
+// time are two values, each of which MF2 may isolate.
 const NOW = Date.parse('2026-11-03T08:10:00Z');
-const EXPIRY = 'November 6 at 8:10\\sAM';
+const EXPIRY = 'November 6.? at .?8:10\\sAM';
 // Whether MF2 isolates a date depends on what the platform's Intl says of its direction, so the
 // texts with one are read without the isolating marks.
 const unmarked = { normalizer: (text: string) => text.replace(/[\u2066-\u2069]/g, '') };
@@ -243,6 +244,12 @@ describe('adding a profile', () => {
     await fireEvent.changeText(await screen.findByTestId('profile-name'), '   ');
     await fireEvent.press(screen.getByRole('button', { name: 'Add the profile' }));
     expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+    // A tag outside a flag, which only a paste brings: the fault says so.
+    await fireEvent.changeText(screen.getByTestId('profile-name'), 'Bà\u{e0041}');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add the profile' }));
+    expect(
+      screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
+    ).toBeOnTheScreen();
     expect((await api.members(home.id)).members).toHaveLength(1);
   });
 

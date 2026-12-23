@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// JSON that every side can hold (ai-platform's ADR-0014), as the app reads every protocol.
-import { JSON_DEPTH, JsonError, readJson } from '@/src/shared/protocols';
+// JSON that every side can hold (ai-platform's ADR-0014), as the app reads every protocol, and
+// writes what it sends.
+import { JSON_DEPTH, JsonError, readJson, writeJson } from '@/src/shared/protocols';
 
 /** JSON's escape of the code unit `hex`, spelled out so that no tool turns it into the character. */
 const escaped = (hex: string) => `${String.fromCharCode(0x5c)}u${hex}`;
@@ -113,6 +114,46 @@ test('a name twice in one object is refused, though the value JSON.parse keeps i
   expect(readJson(fine)).toEqual(JSON.parse(fine));
   // A text that is not JSON is refused for that, whatever its names.
   expect(refusal('{"a":1,"a":2').message).toBe('is not JSON');
+});
+
+test('a value that every side can hold is written as JSON.stringify writes it', () => {
+  const value = { name: 'Nhà Linh 🏠', list: [1, 2.5, -0, null, true, 'x'], none: {} };
+  expect(writeJson(value)).toBe(JSON.stringify(value));
+  // What JSON.stringify leaves out stays out.
+  expect(writeJson({ a: undefined, b: 1 })).toBe('{"b":1}');
+  // As deep as every side reads, the outermost counted, and what it writes reads back.
+  const deepest = JSON.parse(nested(JSON_DEPTH)) as unknown;
+  expect(readJson(writeJson(deepest))).toEqual(deepest);
+});
+
+test('a value that no side could hold is not written, and the error names the rule, not the value', () => {
+  const lone = (code: number) => `secret${String.fromCharCode(code)}`;
+  const holding = [
+    lone(0),
+    lone(0xd800),
+    lone(0xdfff),
+    `${String.fromCharCode(0xdbff)}${String.fromCharCode(0xdbff)}`,
+    { [lone(0xdc00)]: 1 },
+    [{ a: [[lone(0xd83d)]] }],
+  ];
+  for (const value of holding) {
+    let error: unknown;
+    try {
+      writeJson(value);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(JsonError);
+    expect((error as JsonError).message).toBe('holds a U+0000 or a lone surrogate');
+  }
+  // A pair of surrogates is one character, which UTF-8 encodes.
+  expect(writeJson(['🏠'])).toBe('["🏠"]');
+  expect(() => writeJson({ a: [Number.NaN] })).toThrow('holds a number that is not finite');
+  expect(() => writeJson(Number.POSITIVE_INFINITY)).toThrow('holds a number that is not finite');
+  // One level deeper than every side reads, whether in arrays or objects.
+  expect(() => writeJson(JSON.parse(nested(JSON_DEPTH + 1)))).toThrow('nests deeper than 64');
+  const objects = JSON.parse(`${'{"a":'.repeat(JSON_DEPTH)}{}${'}'.repeat(JSON_DEPTH)}`);
+  expect(() => writeJson(objects)).toThrow('nests deeper than 64');
 });
 
 describe('a text is read in time that grows with its length, not its square', () => {

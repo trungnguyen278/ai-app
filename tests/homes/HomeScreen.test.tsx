@@ -123,6 +123,13 @@ describe('a new home', () => {
     await fireEvent.changeText(await screen.findByTestId('home-name'), '   ');
     await fireEvent.press(screen.getByRole('button', { name: 'Create the home' }));
     expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+    // A selector first, which only a paste brings: the fault says so.
+    await fireEvent.changeText(screen.getByTestId('home-name'), '\ufe0fNhà Linh');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create the home' }));
+    expect(
+      screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('Type a name of up to 100 characters.')).toBeNull();
   });
 
   test('offline, Create the home is faint, and the keyboard creates nothing; the name stays', async () => {

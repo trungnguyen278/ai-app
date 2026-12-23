@@ -3,7 +3,6 @@ import { Share, StyleSheet, View } from 'react-native';
 
 import { usePlainText, useText } from '@/src/shared/catalog';
 import { failureMessage, Refused, type NewInvitation } from '@/src/shared/cloud';
-import { runtimeSettings } from '@/src/shared/config';
 import {
   Appear,
   Button,
@@ -19,7 +18,6 @@ import { goBack } from '@/src/shared/navigation';
 import type { App } from '@/src/shared/protocols';
 import { Outdated, useOffline } from '@/src/shared/queries';
 
-import { invitationLink } from '../domain/links';
 import { HOMES_READ } from '../domain/keys';
 import { useInvite } from '../services/homes';
 import { OneHome } from './OneHome';
@@ -79,7 +77,8 @@ function Made({ home, invitation }: { home: App.Home; invitation: NewInvitation 
   const text = useText();
   // The message leaves the app, so it carries no invisible marks.
   const plain = usePlainText();
-  const link = invitationLink(runtimeSettings().cloud.address, invitation.code);
+  // The cloud's link, as it gives it (the app API 1.16, Invitations; ai-platform's ADR-0022).
+  const link = invitation.join_url;
 
   async function share() {
     try {

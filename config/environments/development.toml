@@ -1,10 +1,13 @@
 # Development: on a developer's phone or emulator, beside the released app, which keeps its
 # own identity and data.
 
+# Its scheme is its own, so that a link of the cloud's page opens the app that the cloud is for
+# (ai-platform's ADR-0022, decision 4).
 [app]
 name = "AI App (development)"
-android_package = "io.github.trungnguyen278.aiapp.dev"
-ios_bundle_identifier = "io.github.trungnguyen278.aiapp.dev"
+scheme = "vn.io.orbitai.app.dev"
+android_package = "vn.io.orbitai.app.dev"
+ios_bundle_identifier = "vn.io.orbitai.app.dev"
 
 [studio]
 enabled = true
