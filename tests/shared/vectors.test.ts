@@ -395,7 +395,12 @@ describe('showing.json: the app shows each value as every side shows it', () => 
   test.each(byId(SHOWING.vectors))('%s', (_id, vector) => {
     const start = performance.now();
     const failures: string[] = [];
-    const catalog = new Catalog({ en: { value: '{$value}' } }, ['en'], (id) => failures.push(id));
+    const catalog = new Catalog(
+      { en: { value: '{$value}' } },
+      ['en'],
+      (id) => failures.push(id),
+      () => 'UTC',
+    );
     const missing = catalog.text('value');
     failures.length = 0;
     expect(shown(vector.text)).toBe(vector.shows);

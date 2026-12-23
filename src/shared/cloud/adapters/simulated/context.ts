@@ -106,20 +106,32 @@ export function accountOf(context: Context, principal: Principal): Account {
 
 /**
  * A provider's ID token, verified, and its nonce used: one the cloud issued, unexpired and
- * unused. Apple's needs the authorization code that came with it.
+ * unused. Apple's needs the authorization code that came with it, which the cloud exchanges
+ * for Apple's refresh token (the app API, The exchange).
  */
 export function verify(
   context: Context,
   idToken: string,
   authorizationCode?: string,
 ): IdTokenClaims {
+  const claims = unexpired(context, idToken);
+  if (claims.provider === 'apple' && authorizationCode !== claims.authorizationCode) {
+    throw new IdTokenRefused('Apple refuses the authorization code');
+  }
+  return withNonceUsed(context, claims);
+}
+
+/** The claims of an ID token that the cloud issued and that has not expired. */
+function unexpired(context: Context, idToken: string): IdTokenClaims {
   const claims = context.state.idTokens.get(idToken);
   if (claims === undefined || claims.expireTime <= context.now) {
     throw new IdTokenRefused('the ID token does not verify, or has expired');
   }
-  if (claims.provider === 'apple' && authorizationCode !== claims.authorizationCode) {
-    throw new IdTokenRefused('Apple refuses the authorization code');
-  }
+  return claims;
+}
+
+/** `claims`, once their nonce is used: one the cloud issued, unexpired and unused. */
+function withNonceUsed(context: Context, claims: IdTokenClaims): IdTokenClaims {
   const expiry = context.state.nonces.get(claims.nonce);
   context.state.nonces.delete(claims.nonce);
   if (expiry === undefined || expiry <= context.now) {
@@ -130,18 +142,15 @@ export function verify(
 
 /**
  * An ID token for what a phone left unlocked must not be enough for (the app API, Deleting
- * it): it verifies, it was issued within `recent_sign_in`, and it is one of the account's
- * identities. 403 `recent_sign_in_required` otherwise.
+ * it, and Identities): it verifies, it was issued within `recent_sign_in`, and it is one of
+ * `account`'s identities. 403 `recent_sign_in_required` otherwise. Apple's needs no
+ * authorization code: the cloud keeps Apple's refresh token for an identity that is the
+ * account's already (the app API, Identities), and ai-cloud's check reads none.
  */
-export function recentSignIn(
-  context: Context,
-  account: Account,
-  idToken: string,
-  authorizationCode?: string,
-): IdTokenClaims {
+export function recentSignIn(context: Context, account: Account, idToken: string): IdTokenClaims {
   let claims: IdTokenClaims;
   try {
-    claims = verify(context, idToken, authorizationCode);
+    claims = withNonceUsed(context, unexpired(context, idToken));
   } catch (error) {
     if (error instanceof IdTokenRefused) throw typed('recent_sign_in_required', error.message);
     throw error;

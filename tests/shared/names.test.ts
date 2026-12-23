@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // The rules of a name (ai-platform's ADR-0021): the code points that src/shared/names writes once
 // more, held to the four patterns of the pinned schema's $defs/name at every code point; what a
-// field keeps of a name as a person types it; and the name that the simulated cloud starts an
-// account with, which meets the rules whatever a provider gives. showing.json, what every side
+// field keeps of a name as a person types it, and the strays that its fault names; how the
+// simulated cloud trims a name that it keeps; and the name that it starts an account with, which
+// meets the rules whatever a provider gives. showing.json, what every side
 // shows of a value, runs in tests/shared/vectors.test.ts.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleaned } from '@/src/shared/cloud/adapters/simulated/model';
+import { cleaned, trimmed } from '@/src/shared/cloud/adapters/simulated/model';
 import {
   BLANK,
   BREAKS,
@@ -17,11 +18,13 @@ import {
   FLAG_TAGS_MAX,
   FLAG_TAGS_MIN,
   holds,
+  holdsStrays,
   NAME_MAX,
   REFUSED,
   SELECTORS,
   TAGS,
   typed,
+  WHITE_SPACE,
 } from '@/src/shared/names';
 import { accepts } from '@/src/shared/protocols';
 
@@ -60,6 +63,36 @@ function mismatches(held: (code: number) => boolean, refused: (code: number) => 
 const at = (code: number) => String.fromCodePoint(code);
 const SMALL_A_TAG = 0xe0061;
 const flag = (tags: number, tag = SMALL_A_TAG) => at(FLAG) + at(tag).repeat(tags) + at(CANCEL_TAG);
+
+/** Names of the characters at the edges of each rule, mixed at random, from a fixed seed. */
+function* mixed(): Generator<string> {
+  const parts = [
+    'a',
+    ' ',
+    '\r',
+    '\n',
+    '\u0007',
+    '\u2069',
+    '\u200b',
+    '\u2800',
+    at(0xfe0f),
+    at(0xe0100),
+    at(FLAG),
+    at(SMALL_A_TAG),
+    at(0xe0030),
+    at(0xe0041),
+    at(CANCEL_TAG),
+  ];
+  let seed = 2021;
+  const next = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed >>> 16;
+  };
+  for (let round = 0; round < 3000; round += 1) {
+    const length = 1 + (next() % 12);
+    yield Array.from({ length }, () => parts[next() % parts.length]).join('');
+  }
+}
 
 describe('the sets of src/shared/names are the patterns of $defs/name, at every code point', () => {
   test('the schema has the four rules, and the length', () => {
@@ -120,6 +153,21 @@ describe('the sets of src/shared/names are the patterns of $defs/name, at every 
     }
   });
 
+  test('the white space that the cloud trims is White_Space, and all of it shows nothing', () => {
+    expect(
+      mismatches(
+        (code) => holds(WHITE_SPACE, code),
+        (code) => /\p{White_Space}/u.test(at(code)),
+      ),
+    ).toEqual([]);
+    expect(
+      mismatches(
+        (code) => holds(WHITE_SPACE, code) && !holds(BLANK, code),
+        () => false,
+      ),
+    ).toEqual([]);
+  });
+
   test('each line break and separator is one of the characters that no name holds', () => {
     expect(
       mismatches(
@@ -152,6 +200,68 @@ describe('typed: a name as a field keeps it', () => {
   });
 });
 
+describe('typed: a lone surrogate', () => {
+  test('becomes U+FFFD, as Web IDL makes a string one that UTF-8 can encode', () => {
+    const lone = (code: number) => String.fromCharCode(code);
+    expect(typed(`a${lone(0xd800)}b${lone(0xdfff)}`)).toBe('a\ufffdb\ufffd');
+    expect(typed(`${lone(0xdbff)}${lone(0xdbff)}`)).toBe('\ufffd\ufffd');
+    // A pair is one character, and stays.
+    expect(typed('a🏠b')).toBe('a🏠b');
+  });
+});
+
+describe('holdsStrays: a name with what only a paste brings', () => {
+  test.each([
+    ['Linh', false],
+    ['', false],
+    ['\u200b', false],
+    [`${at(0xfe0f)}Bi`, true],
+    [`Bi${at(0xfe0f)}`, false],
+    [`Bi${at(0xfe0f)}${at(0xfe0e)}`, true],
+    [`Bi${at(0xe0041)}`, true],
+    [`Bi${flag(5)}`, false],
+    [`Bi${flag(5)}${at(0xfe0f)}`, false],
+    [`Bi${flag(2)}`, true],
+  ])('%j: %p', (name, strays) => {
+    expect(holdsStrays(name)).toBe(strays);
+  });
+
+  test('is a name that rule 3 or rule 4 refuses, whatever it holds', () => {
+    for (const name of mixed()) {
+      const refused = !SELECTED.test(name) || !TAGGED.test(name);
+      if (holdsStrays(name) !== refused) throw new Error(`differs: ${JSON.stringify(name)}`);
+    }
+  });
+});
+
+describe('trimmed: a name as the cloud keeps it', () => {
+  test.each([
+    ['Linh', 'Linh'],
+    [' Linh An\u3000', 'Linh An'],
+    [`\u00a0${at(0xfe0f)} Bi`, 'Bi'],
+    [`Bi ${at(0xfe0f)}`, `Bi ${at(0xfe0f)}`],
+    ['\u200bBi', '\u200bBi'],
+    ['   ', ''],
+  ])('%j is kept as %j', (given, kept) => {
+    expect(trimmed(given)).toBe(kept);
+  });
+
+  test('drops white space at each end, and selectors at its start only', () => {
+    expect(
+      mismatches(
+        (code) => trimmed(`${at(code)}a${at(code)}`) === 'a',
+        (code) => holds(WHITE_SPACE, code),
+      ),
+    ).toEqual([]);
+    expect(
+      mismatches(
+        (code) => trimmed(`${at(code)}a`) === 'a',
+        (code) => holds(WHITE_SPACE, code) || holds(SELECTORS, code),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe('cleaned: the name that the simulated cloud starts an account with', () => {
   test.each([
     ['Linh', 'Linh'],
@@ -163,6 +273,8 @@ describe('cleaned: the name that the simulated cloud starts an account with', ()
     [`Bi${flag(5)}`, `Bi${flag(5)}`],
     [`Bi${flag(2)}`, `Bi${at(FLAG)}`],
     [`Bi${flag(8)}`, `Bi${at(FLAG)}`],
+    [' Linh ', 'Linh'],
+    [` ${at(0xfe0f)}Bi\u3000`, 'Bi'],
     [' \u200b', null],
     ['\u0007', null],
   ])('%j is kept as %j', (given, kept) => {
@@ -176,32 +288,7 @@ describe('cleaned: the name that the simulated cloud starts an account with', ()
   });
 
   test('what it keeps meets $defs/name, whatever it is given', () => {
-    // The characters at the edges of each rule, mixed at random, from a fixed seed.
-    const parts = [
-      'a',
-      ' ',
-      '\r',
-      '\n',
-      '\u0007',
-      '\u2069',
-      '\u200b',
-      '\u2800',
-      at(0xfe0f),
-      at(0xe0100),
-      at(FLAG),
-      at(SMALL_A_TAG),
-      at(0xe0030),
-      at(0xe0041),
-      at(CANCEL_TAG),
-    ];
-    let seed = 2021;
-    const next = () => {
-      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
-      return seed >>> 16;
-    };
-    for (let round = 0; round < 3000; round += 1) {
-      const length = 1 + (next() % 12);
-      const given = Array.from({ length }, () => parts[next() % parts.length]).join('');
+    for (const given of mixed()) {
       const kept = cleaned(given);
       if (kept !== null && !accepts('name', kept))
         throw new Error(`refused: ${JSON.stringify(kept)}`);

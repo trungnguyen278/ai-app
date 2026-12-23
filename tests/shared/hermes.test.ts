@@ -83,8 +83,13 @@ describe.each(PLATFORMS)('on Hermes for %s', (platform) => {
   });
 
   test.each(LANGUAGES)('every message of %s formats, as on Node', (language) => {
-    const node = new Catalog(CATALOGS, [language], onFailure);
-    const onPhone = hermes.run(() => new phone.Catalog(phone.CATALOGS, [language], onFailure));
+    // A reader whose zone moves the samples' date, to November 5, which Hermes's Intl takes as
+    // Node's does.
+    const zone = () => 'Pacific/Honolulu';
+    const node = new Catalog(CATALOGS, [language], onFailure, zone);
+    const onPhone = hermes.run(
+      () => new phone.Catalog(phone.CATALOGS, [language], onFailure, zone),
+    );
     for (const [id, message] of Object.entries(CATALOGS[language])) {
       const values = valuesFor(message);
       const text = hermes.run(() => onPhone.text(id, values));
@@ -111,7 +116,9 @@ describe.each(PLATFORMS)('on Hermes for %s', (platform) => {
     const catalogs = {
       en: { devices: '.input {$count :integer}\n.match $count\none {{One}}\n* {{{$count}}}' },
     };
-    const onPhone = hermes.run(() => new phone.Catalog(catalogs, ['en-GB'], onFailure));
+    const onPhone = hermes.run(
+      () => new phone.Catalog(catalogs, ['en-GB'], onFailure, () => 'UTC'),
+    );
     const plain = (count: number) => hermes.run(() => onPhone.plainText('devices', { count }));
     expect([plain(1), plain(2), plain(1000)]).toEqual(['One', '2', '1,000']);
     expect(failures).toEqual([]);

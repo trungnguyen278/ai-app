@@ -64,8 +64,6 @@ test("an account starts with the provider's name, or its email's, and a session 
   expect(sessions.body.sessions).toEqual([
     expect.objectContaining({ label: 'iPhone 16', current: true }),
   ]);
-  const nameless = cloud.signInWith('google', { subject: 'n' }, await nonce());
-  expect((await exchange(nameless.idToken)).body.error).toBe('invalid_grant');
   const control = cloud.signInWith('google', { subject: 'c', name: 'C' }, await nonce());
   const refused = await exchange(control.idToken, { session_label: 'Pixel\u00078' });
   expect([refused.status, refused.body.error]).toEqual([400, 'invalid_request']);
@@ -75,7 +73,7 @@ test("an account starts with the provider's name, or its email's, and a session 
   expect([unseen.status, unseen.body.error]).toEqual([400, 'invalid_request']);
 });
 
-test('the name an account starts with is cleaned as the cloud cleans it, to meet the rules', async () => {
+test("the name an account starts with is cleaned as the cloud cleans it, or the cloud's word for a person", async () => {
   const { cloud, nonce, exchange, send } = setUp();
   const nameOf = async (person: { subject: string; name?: string; email?: string }) => {
     const { idToken } = cloud.signInWith('google', person, await nonce());
@@ -88,9 +86,43 @@ test('the name an account starts with is cleaned as the cloud cleans it, to meet
   expect(await nameOf({ subject: 'm', name: ' \u200b', email: 'mai\u2069@example.com' })).toBe(
     'mai',
   );
-  expect(await nameOf({ subject: 'n', name: '\u0007', email: '\u200b@example.com' })).toBe(
-    'invalid_grant',
+  expect(await nameOf({ subject: 't', name: '\u00a0Mai Anh ', email: 'mai@example.com' })).toBe(
+    'Mai Anh',
   );
+  // As 1.15 has it: a sign-in never fails for want of a name.
+  expect(await nameOf({ subject: 'n', name: '\u0007', email: '\u200b@example.com' })).toBe(
+    'Person',
+  );
+  expect(await nameOf({ subject: 'p' })).toBe('Person');
+});
+
+test('every name and label that a request sets is kept trimmed (the app API 1.15)', async () => {
+  const { cloud, nonce, exchange, send, createHome, newKey } = setUp();
+  const { idToken } = cloud.signInWith('google', { subject: 't', name: 'Linh' }, await nonce());
+  const { body } = await exchange(idToken, { session_label: ' iPhone 16\u3000' });
+  const token = body.access_token as string;
+  const sessions = await send('GET', '/app/v1/account/sessions', { token });
+  expect(sessions.body.sessions).toEqual([expect.objectContaining({ label: 'iPhone 16' })]);
+  const account = await send('PATCH', '/app/v1/account', {
+    token,
+    json: { display_name: '\u00a0Linh An ' },
+  });
+  expect(account.body.display_name).toBe('Linh An');
+  const { body: home } = await createHome(token, { ...HOME, name: ' Nhà Linh\u202f' });
+  expect(home.name).toBe('Nhà Linh');
+  const homePath = `/app/v1/homes/${home.id as string}`;
+  const renamed = await send('PATCH', homePath, { token, json: { name: 'Nhà\u2003' } });
+  expect(renamed.body.name).toBe('Nhà');
+  // A selector after a space meets the rules, and goes with the space.
+  const profile = await send('POST', `${homePath}/members`, {
+    token,
+    json: { display_name: ' \ufe0fBà' },
+    headers: { 'idempotency-key': `"${newKey()}"` },
+  });
+  expect(profile.body.display_name).toBe('Bà');
+  const member = `${homePath}/members/${profile.body.id as string}`;
+  const changed = await send('PATCH', member, { token, json: { display_name: 'Bà nội\u205f' } });
+  expect(changed.body.display_name).toBe('Bà nội');
 });
 
 test('access tokens expire, and a session left unused ends', async () => {
@@ -352,6 +384,105 @@ test('a fresh sign-in must be recent, and one of the account’s identities', as
   later(recent + 1);
   expect((await remove(old)).body.type).toBe('/app/v1/problems/recent_sign_in_required');
   expect((await remove(await fresh(linh.person))).status).toBe(204);
+});
+
+test('linking checks a fresh sign-in with one of the account’s identities first (the app API 1.16)', async () => {
+  const { cloud, nonce, signIn, send, fresh } = setUp();
+  const linh = await signIn('Linh');
+  const minh = await signIn('Minh');
+  const link = (json: Body) =>
+    send('POST', '/app/v1/account/identities', { token: linh.access, json });
+  const apple = { subject: '000000.linh.0000', email: 'x7q2k9@privaterelay.appleid.com' };
+  const first = cloud.signInWith('apple', apple, await nonce());
+  const code = first.authorizationCode!;
+  // Without the account's own sign-in, and with another account's, before Apple's is read.
+  expect((await link({ id_token: first.idToken, authorization_code: code })).status).toBe(400);
+  const theirs = await link({
+    id_token: first.idToken,
+    authorization_code: code,
+    account_id_token: await fresh(minh.person),
+  });
+  expect(theirs.body.type).toBe('/app/v1/problems/recent_sign_in_required');
+  // Apple's needs its code, while the account's own sign-in needs none.
+  const codeless = await link({
+    id_token: first.idToken,
+    account_id_token: await fresh(linh.person),
+  });
+  expect([codeless.status, codeless.body.type]).toEqual([403, 'about:blank']);
+  const linked = await link({
+    id_token: first.idToken,
+    authorization_code: code,
+    account_id_token: await fresh(linh.person),
+  });
+  expect([linked.status, linked.body.provider]).toEqual([201, 'apple']);
+  const again = cloud.signInWith('apple', apple, await nonce());
+  const twice = await link({
+    id_token: again.idToken,
+    authorization_code: again.authorizationCode!,
+    account_id_token: await fresh(linh.person),
+  });
+  expect(twice.body.type).toBe('/app/v1/problems/identity_linked');
+  const taken = await link({
+    id_token: await fresh(minh.person),
+    account_id_token: await fresh(linh.person),
+  });
+  expect(taken.body.type).toBe('/app/v1/problems/identity_taken');
+});
+
+test('removing needs a fresh sign-in with an identity that stays, read after the last one is refused', async () => {
+  const { cloud, nonce, signIn, send, fresh } = setUp();
+  const linh = await signIn('Linh');
+  const apple = { subject: '000000.linh.0000', email: 'x7q2k9@privaterelay.appleid.com' };
+  const appleSignIn = async () => cloud.signInWith('apple', apple, await nonce()).idToken;
+  const added = cloud.signInWith('apple', apple, await nonce());
+  await send('POST', '/app/v1/account/identities', {
+    token: linh.access,
+    json: {
+      id_token: added.idToken,
+      authorization_code: added.authorizationCode!,
+      account_id_token: await fresh(linh.person),
+    },
+  });
+  const remove = (id: string, json: Body) =>
+    send('POST', `/app/v1/account/identities/${id}:delete`, { token: linh.access, json });
+  const { body: account } = await send('GET', '/app/v1/account', { token: linh.access });
+  const [google, apples] = (account.identities as Body[]).map((each) => each.id as string);
+  expect((await remove(google, {})).status).toBe(400);
+  const unknown = await remove('01a1a06c-1400-7ffd-b448-26955bb4d510', {
+    id_token: await fresh(linh.person),
+  });
+  expect(unknown.status).toBe(404);
+  // The identity removed does not count, and Apple's that stays needs no code.
+  const itself = await remove(google, { id_token: await fresh(linh.person) });
+  expect(itself.body.type).toBe('/app/v1/problems/recent_sign_in_required');
+  expect((await remove(google, { id_token: await appleSignIn() })).status).toBe(204);
+  const last = await remove(apples, { id_token: 'not-a-token' });
+  expect(last.body.type).toBe('/app/v1/problems/last_identity');
+  const { body: after } = await send('GET', '/app/v1/account', { token: linh.access });
+  expect((after.identities as Body[]).map((each) => each.provider)).toEqual(['apple']);
+  // 1.15's DELETE is no longer served.
+  const target = `/app/v1/account/identities/${apples}`;
+  expect((await send('DELETE', target, { token: linh.access })).status).toBe(404);
+});
+
+test('ending the other sessions keeps only the one that asks, and the other accounts’', async () => {
+  const { signIn, send, refresh } = setUp();
+  const phone = await signIn('Linh');
+  const tablet = await signIn('Linh');
+  const minh = await signIn('Minh');
+  const endOthers = () =>
+    send('POST', '/app/v1/account/sessions:deleteOthers', { token: phone.access });
+  expect((await endOthers()).status).toBe(204);
+  const status = async (token: string) => (await send('GET', '/app/v1/account', { token })).status;
+  expect([
+    await status(phone.access),
+    await status(tablet.access),
+    await status(minh.access),
+  ]).toEqual([200, 401, 200]);
+  expect((await refresh(tablet.refresh)).body.error).toBe('invalid_grant');
+  // Also when there is none.
+  expect((await endOthers()).status).toBe(204);
+  expect(await status(phone.access)).toBe(200);
 });
 
 test('deleting an account takes its homes and its places, or nothing when it cannot', async () => {

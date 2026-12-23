@@ -286,6 +286,11 @@ describe('adding a device', () => {
     await type('setup-name', ' ');
     await fireEvent.press(screen.getByRole('button', CONTINUE));
     expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+    await type('setup-name', '\ufe0fBé Na');
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(
+      screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
+    ).toBeOnTheScreen();
 
     // Renamed meanwhile, on another phone: said so, and what the person typed is sent again.
     const id = device.id.toLowerCase();

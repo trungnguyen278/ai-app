@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What the homes' screens decide alone: an invitation's link, the code in what a person pastes,
+// What the homes' screens decide alone: the code in what a person pastes or a link brings,
 // what each role is offered, the roles the owner gives, and the reads a home's screen shows.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,31 +7,18 @@ import { join } from 'node:path';
 import { QueryClient, type QueryFilters } from '@tanstack/react-query';
 
 import { HOMES, HOMES_READ, homeReads, invitationsOf, membersOf } from '@/src/homes/domain/keys';
-import { codeIn, invitationLink } from '@/src/homes/domain/links';
+import { codeIn } from '@/src/homes/domain/links';
 import { demotes, GIVEN_ROLES } from '@/src/homes/domain/people';
 import { mayManage, maySetRole } from '@/src/homes/domain/permissions';
 
 // The app API's example: 32 random bytes, base64url without padding.
 const CODE = '_qkVmTR2PblWSSdl5dzV2U5KeCbtmjs4Pd7HS-vBAx4';
 
-describe('invitationLink', () => {
-  test.each(['https://cloud.example', 'https://cloud.example/'])(
-    "at %j is the cloud's address, /join#, and the code",
-    (address) => {
-      expect(invitationLink(address, CODE)).toBe(`https://cloud.example/join#${CODE}`);
-    },
-  );
-
-  test("of the simulated cloud is the app's own, which only this phone can follow", () => {
-    expect(invitationLink('simulated', CODE)).toBe(`aiapp://join#${CODE}`);
-  });
-});
-
 describe('codeIn', () => {
   test.each([
     [CODE, CODE],
     [`https://cloud.example/join#${CODE}`, CODE],
-    [`  aiapp://join#${CODE}\n`, CODE],
+    [`  vn.io.orbitai.app://join#${CODE}\n`, CODE],
     [`https://cloud.example/join?from=chat#${CODE}`, CODE],
     ['https://cloud.example/join', null],
     [`https://cloud.example/join#${CODE}x`, null],

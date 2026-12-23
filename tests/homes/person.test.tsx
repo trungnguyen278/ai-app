@@ -258,6 +258,12 @@ describe('renaming', () => {
     await fireEvent.changeText(screen.getByTestId('person-name'), '   ');
     await fireEvent.press(screen.getByRole('button', { name: 'Save the name' }));
     expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
+    // Two selectors after a letter, which only a paste brings: the fault says so.
+    await fireEvent.changeText(screen.getByTestId('person-name'), 'Minh\ufe0f\ufe0f');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save the name' }));
+    expect(
+      screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
+    ).toBeOnTheScreen();
   });
 });
 

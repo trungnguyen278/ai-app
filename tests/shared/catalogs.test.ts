@@ -36,6 +36,17 @@ function variables(message: string): Set<string> {
   return new Set([...used].filter((name) => !locals.has(name)));
 }
 
+/** The functions of a message that set the `timeZone` option, by name. */
+function zoned(message: string): string[] {
+  const found: string[] = [];
+  visit(parseMessage(message), {
+    functionRef: (ref) => {
+      if (ref.options !== undefined && Object.hasOwn(ref.options, 'timeZone')) found.push(ref.name);
+    },
+  });
+  return found;
+}
+
 test('every catalog in locales/ is bundled, and English is one', () => {
   expect(Object.keys(CATALOGS).sort()).toEqual(files);
   expect(files).toContain(SOURCE);
@@ -73,6 +84,14 @@ test.each(files.filter((tag) => tag !== SOURCE))(
   },
 );
 
+// An instant's zone is the reader's, which the catalog module gives with it (catalogs/README.md).
+test.each(files)('no message of %s sets the timeZone option', (tag) => {
+  const problems = Object.entries(read(tag)).flatMap(([id, message]) =>
+    zoned(message).map((name) => `${id}: :${name} sets timeZone`),
+  );
+  expect(problems).toEqual([]);
+});
+
 test.each(files.filter((tag) => tag !== SOURCE))('%s translates every message', (tag) => {
   // A message missing from a translation is a warning, not an error (ADR-0002): it falls back.
   const missing = Object.keys(source).filter((id) => !(id in read(tag)));
@@ -89,6 +108,14 @@ test.each(files)("%s's messages for the phone's own system are plain text", (tag
     expect(new MessageFormat(tag, message).format()).toBe(message);
   }
   expect(Object.values(NATIVE_MESSAGES).every((id) => id in source)).toBe(true);
+});
+
+test('the functions that set the timeZone option are found, in declarations too', () => {
+  expect(zoned('Expires {$time :date length=long} at {$time :time}')).toEqual([]);
+  expect(zoned('{$time :time timeZone=UTC} {$time :date}')).toEqual(['time']);
+  expect(zoned('.local $t = {$time :datetime timeZone=|Asia/Tokyo|}\n{{{$t}}}')).toEqual([
+    'datetime',
+  ]);
 });
 
 test('the variables of a message are those it is given', () => {

@@ -18,7 +18,7 @@ import {
   TextField,
   TYPE,
 } from '@/src/shared/design';
-import { shown } from '@/src/shared/names';
+import { holdsStrays, shown } from '@/src/shared/names';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
 import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
@@ -213,7 +213,13 @@ function NameField({ homeId, device, name }: { homeId: string; device: Renamable
     const chosen = (typed ?? name).trim();
     if (!accepts('name', chosen)) {
       haptic('error');
-      setFault(text('devices.device.name.error'));
+      setFault(
+        text(
+          holdsStrays(chosen)
+            ? 'devices.device.name.hidden_characters'
+            : 'devices.device.name.error',
+        ),
+      );
       return;
     }
     setFault(undefined);

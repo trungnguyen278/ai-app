@@ -28,6 +28,8 @@ export interface SimulatedSettings {
   id_token_lifetime: number;
   /** The address that devices use, which challenges give and registrations name. */
   server: string;
+  /** The address of the cloud's public pages, which each invitation's join_url starts with. */
+  pages: string;
   challenge_lifetime: number;
   devices_per_home: number;
   device_answer_timeout: number;

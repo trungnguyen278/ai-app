@@ -7,6 +7,7 @@ import { usePerson } from '@/src/account';
 import { usePlainText, useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { Button, haptic, Notice, Screen, SPACE, Text, TextField } from '@/src/shared/design';
+import { holdsStrays } from '@/src/shared/names';
 import { accepts } from '@/src/shared/protocols';
 import { useOffline } from '@/src/shared/queries';
 
@@ -38,7 +39,9 @@ export function CreateHomeScreen() {
     const chosen = name.trim();
     if (!accepts('name', chosen)) {
       haptic('error');
-      setFault(text('homes.new.name.error'));
+      setFault(
+        text(holdsStrays(chosen) ? 'homes.new.name.hidden_characters' : 'homes.new.name.error'),
+      );
       return;
     }
     setFault(undefined);

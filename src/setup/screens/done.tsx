@@ -12,6 +12,7 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Button, haptic, Notice, Pulse, Screen, SPACE, Text, TextField } from '@/src/shared/design';
+import { holdsStrays } from '@/src/shared/names';
 import { accepts, type App } from '@/src/shared/protocols';
 import { goBack } from '@/src/shared/navigation';
 import { Outdated, readAnew, useLoadingError, useOffline } from '@/src/shared/queries';
@@ -86,7 +87,7 @@ function Name({
     const chosen = typed.trim();
     if (!accepts('name', chosen)) {
       haptic('error');
-      setFault(text('setup.name.error'));
+      setFault(text(holdsStrays(chosen) ? 'setup.name.hidden_characters' : 'setup.name.error'));
       return;
     }
     setFault(undefined);

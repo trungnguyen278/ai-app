@@ -27,8 +27,8 @@ export interface PageRequest {
   pageSize?: number;
 }
 
-/** An invitation as the answer that makes it has it: with its code. */
-export type NewInvitation = App.Invitation & { code: App.InvitationCode };
+/** An invitation as the answer that makes it has it: with its code, and the link to share. */
+export type NewInvitation = App.Invitation & { code: App.InvitationCode; join_url: string };
 
 /**
  * The fields that a change of `T` brings: at least one of those its definition names, since a
@@ -225,20 +225,42 @@ export class CloudClient {
     });
   }
 
-  /** Link another provider's identity, from a fresh sign-in with it. */
-  async linkIdentity(signIn: FreshSignIn): Promise<App.Identity> {
+  /**
+   * Link another provider's identity, from a fresh sign-in with it, `signIn`, and one just
+   * before it with an identity that is the account's already, `accountIdToken`. That one needs
+   * no authorization code: the cloud keeps Apple's refresh token for it (the app API,
+   * Identities).
+   */
+  async linkIdentity(signIn: FreshSignIn, accountIdToken: string): Promise<App.Identity> {
+    const body: App.IdentityLinkRequest = {
+      ...idTokenRequest(signIn),
+      account_id_token: accountIdToken,
+    };
     return this.body({
       operation: 'linkIdentity',
       method: 'POST',
       path: `${API}/account/identities`,
-      json: idTokenRequest(signIn),
+      json: body,
       success: [201],
       answer: 'identity',
     });
   }
 
-  async removeIdentity(identityId: string): Promise<void> {
-    await this.body(remove('removeIdentity', `/account/identities/${segment(identityId)}`));
+  /**
+   * Remove one of the account's identities, after a fresh sign-in with one that stays,
+   * `idToken`, which needs no authorization code, as `linkIdentity`'s `accountIdToken`
+   * (the app API, Identities, and its example account.json).
+   */
+  async removeIdentity(identityId: string, idToken: string): Promise<void> {
+    const body: App.IdTokenRequest = { id_token: idToken };
+    await this.body({
+      operation: 'removeIdentity',
+      method: 'POST',
+      path: `${API}/account/identities/${segment(identityId)}:delete`,
+      json: body,
+      success: [204],
+      answer: null,
+    });
   }
 
   async sessions(page: PageRequest = {}): Promise<App.SessionList> {
@@ -250,6 +272,18 @@ export class CloudClient {
 
   async endSession(sessionId: string): Promise<void> {
     await this.body(remove('endSession', `/account/sessions/${segment(sessionId)}`));
+  }
+
+  /** End every session of the account but this one, also when there is none (the app API,
+   *  Sessions). */
+  async endOtherSessions(): Promise<void> {
+    await this.body({
+      operation: 'endOtherSessions',
+      method: 'POST',
+      path: `${API}/account/sessions:deleteOthers`,
+      success: [204],
+      answer: null,
+    });
   }
 
   // Homes.
@@ -369,12 +403,19 @@ export class CloudClient {
       success: [201],
       answer: 'invitation',
     });
-    // The schema leaves the code out of a listed invitation; the one just made must carry it.
-    const { code } = invitation;
+    // The schema leaves the code and the link out of a listed invitation; the one just made
+    // must carry both, the link ending with the code (the app API 1.16, Invitations).
+    const { code, join_url: link } = invitation;
     if (code === undefined) {
       throw new ProtocolError('createInvitation', '/code', 'is missing');
     }
-    return { ...invitation, code };
+    if (link === undefined) {
+      throw new ProtocolError('createInvitation', '/join_url', 'is missing');
+    }
+    if (!link.endsWith(`#${code}`)) {
+      throw new ProtocolError('createInvitation', '/join_url', 'does not end with the code');
+    }
+    return { ...invitation, code, join_url: link };
   }
 
   async invitations(homeId: string, page: PageRequest = {}): Promise<App.InvitationList> {

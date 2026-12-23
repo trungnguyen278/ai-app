@@ -146,10 +146,9 @@ test("an invitation's link opens the app, signs the person in where it is, and j
   const home = app.getPathname();
   await fireEvent.press(screen.getByRole('button', { name: 'Invite someone' }));
   await fireEvent.press(await screen.findByRole('button', { name: 'Make a link' }));
-  // The simulated cloud has no address: its links are the app's own, with the scheme that Expo
-  // Router's testing library gives.
+  // The link that the simulated cloud gives, at its public pages' address (the app API 1.16).
   const link: string = (await screen.findByTestId('invitation-link')).props.children;
-  expect(link).toMatch(/^[a-z]+:\/\/join#[A-Za-z0-9_-]{43}$/);
+  expect(link).toMatch(/^https:\/\/[^/#]+\/join#[A-Za-z0-9_-]{43}$/);
   // Linh signs out, and Minh opens the link on the same phone, with its simulated cloud.
   await act(() => router.push('/account'));
   await fireEvent.press(await screen.findByRole('button', { name: 'Sign out' }));

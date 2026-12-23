@@ -37,7 +37,13 @@ function DesignProbe() {
 // The providers wrap the screen, so that a test's `rerender` keeps them.
 export function renderScreen(screen: ReactElement, languages: string[] = ['en']) {
   seen.design = undefined;
-  const catalog = new Catalog(CATALOGS, languages, () => {});
+  // The tests' phone reads a time in UTC, as their host does (jest.config.js).
+  const catalog = new Catalog(
+    CATALOGS,
+    languages,
+    () => {},
+    () => 'UTC',
+  );
   function App({ children }: { children: ReactNode }) {
     return (
       <SafeAreaProvider initialMetrics={METRICS}>

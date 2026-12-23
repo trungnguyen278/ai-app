@@ -10,11 +10,15 @@ export {
   FLAG_TAGS_MAX,
   FLAG_TAGS_MIN,
   holds,
+  holdsStrays,
   NAME_MAX,
   REFUSED,
+  selected,
   SELECTORS,
   shown,
   TAGS,
   typed,
+  untagged,
+  WHITE_SPACE,
 } from './names';
 export type { Ranges } from './names';

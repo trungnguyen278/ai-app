@@ -18,8 +18,10 @@ import appConfig, {
   appTransportSecurity,
   catalogLanguages,
   cleartextHost,
+  appLinks,
   CLOUD_ADDRESS_VARIABLE,
   ENVIRONMENT_VARIABLE,
+  LINKS_HOST_VARIABLE,
   loadSettings,
   merge,
   networkSecurityConfig,
@@ -47,17 +49,23 @@ test('every environment is complete', () => {
 });
 
 test('the environment is base, then its file, then local.toml', () => {
-  expect(loadSettings('production', directory).app.android_package).toBe(
-    'io.github.trungnguyen278.aiapp',
-  );
-  expect(loadSettings('development', directory).app.android_package).toBe(
-    'io.github.trungnguyen278.aiapp.dev',
-  );
+  expect(loadSettings('production', directory).app.android_package).toBe('vn.io.orbitai.app');
+  expect(loadSettings('development', directory).app.android_package).toBe('vn.io.orbitai.app.dev');
   writeFileSync(join(directory, 'local.toml'), '[app]\nname = "Mine"\n');
   expect(loadSettings('development', directory).app).toMatchObject({
     name: 'Mine',
-    android_package: 'io.github.trungnguyen278.aiapp.dev',
+    android_package: 'vn.io.orbitai.app.dev',
   });
+});
+
+test("each app's scheme is its identifiers, so that two apps on a phone never share one (ai-platform's ADR-0022, decision 4)", () => {
+  const schemes = ['development', 'production'].map((environment) => {
+    const { app } = loadSettings(environment);
+    expect(app.android_package).toBe(app.scheme);
+    expect(app.ios_bundle_identifier).toBe(app.scheme);
+    return app.scheme;
+  });
+  expect(schemes).toEqual(['vn.io.orbitai.app.dev', 'vn.io.orbitai.app']);
 });
 
 test('the environment is required and must exist', () => {
@@ -208,6 +216,47 @@ test.each(['https://cloud.example', 'https://cloud.example:8443/base/', 'http://
   },
 );
 
+describe("the links' host (ai-platform's ADR-0022, decision 5)", () => {
+  const cloud = { [CLOUD_ADDRESS_VARIABLE]: 'https://cloud.example' };
+
+  test('is none unless the building machine names one, beside its cloud', () => {
+    for (const environment of ['development', 'production']) {
+      expect(loadSettings(environment).cloud.links_host).toBe('');
+    }
+    const named = { ...cloud, [LINKS_HOST_VARIABLE]: 'links.example' };
+    expect(loadSettings('production', directory, named).cloud.links_host).toBe('links.example');
+    writeFileSync(join(directory, 'local.toml'), '[cloud]\nlinks_host = "mine.example"\n');
+    expect(loadSettings('production', directory, cloud).cloud.links_host).toBe('mine.example');
+    const unset = { ...cloud, [LINKS_HOST_VARIABLE]: '' };
+    expect(loadSettings('production', directory, unset).cloud.links_host).toBe('mine.example');
+  });
+
+  test.each(['simulated', 'http://192.168.1.20:8000'])(
+    'needs a real cloud over https://, not %j',
+    (address) => {
+      const variables = {
+        [CLOUD_ADDRESS_VARIABLE]: address,
+        [LINKS_HOST_VARIABLE]: 'links.example',
+      };
+      expect(() => loadSettings('development', directory, variables)).toThrow('/cloud/links_host');
+    },
+  );
+
+  test.each([
+    'Links.example',
+    'localhost',
+    'links.example.',
+    'https://links.example',
+    'links.example/join',
+    '-links.example',
+  ])('is a domain name in lowercase, never %j', (host) => {
+    const variables = { ...cloud, [LINKS_HOST_VARIABLE]: host };
+    expect(() => loadSettings('development', directory, variables)).toThrow(
+      '/cloud/links_host must match',
+    );
+  });
+});
+
 /** A JSON Schema, or a part of one. */
 type Schema = Record<string, unknown>;
 
@@ -249,12 +298,13 @@ test("each setting that the app API bounds keeps the app API's bounds", () => {
 });
 
 describe("Expo's configuration", () => {
-  const variables = [ENVIRONMENT_VARIABLE, CLOUD_ADDRESS_VARIABLE];
+  const variables = [ENVIRONMENT_VARIABLE, CLOUD_ADDRESS_VARIABLE, LINKS_HOST_VARIABLE];
   const saved = variables.map((name) => process.env[name]);
 
   beforeEach(() => {
     process.env[ENVIRONMENT_VARIABLE] = 'production';
     delete process.env[CLOUD_ADDRESS_VARIABLE];
+    delete process.env[LINKS_HOST_VARIABLE];
   });
 
   afterEach(() => {
@@ -328,6 +378,34 @@ describe("Expo's configuration", () => {
   test("names the cloud that the building machine's environment names", () => {
     process.env[CLOUD_ADDRESS_VARIABLE] = 'https://release.example';
     expect(expo().extra?.settings.cloud.address).toBe('https://release.example');
+  });
+
+  test('claims no host for links unless the building machine names one', () => {
+    process.env[CLOUD_ADDRESS_VARIABLE] = 'https://release.example';
+    expect(expo().android?.intentFilters).toBeUndefined();
+    expect(expo().ios?.associatedDomains).toBeUndefined();
+  });
+
+  test("opens an invitation's link at the named host, verified, on its path alone", () => {
+    process.env[CLOUD_ADDRESS_VARIABLE] = 'https://release.example';
+    process.env[LINKS_HOST_VARIABLE] = 'links.example';
+    expect(expo().android).toEqual({
+      package: loadSettings('production').app.android_package,
+      intentFilters: [
+        {
+          action: 'VIEW',
+          autoVerify: true,
+          data: [{ scheme: 'https', host: 'links.example', path: '/join' }],
+          category: ['BROWSABLE', 'DEFAULT'],
+        },
+      ],
+    });
+    expect(expo().ios?.associatedDomains).toEqual(['applinks:links.example']);
+    expect(expo().ios?.bundleIdentifier).toBe(loadSettings('production').app.ios_bundle_identifier);
+    expect(appLinks('links.example')).toEqual({
+      android: { intentFilters: expo().android?.intentFilters },
+      ios: { associatedDomains: expo().ios?.associatedDomains },
+    });
   });
 
   test("is read by Expo's tools, as a build reads it, in every environment", () => {

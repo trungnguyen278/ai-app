@@ -178,7 +178,8 @@ test("a refused request carries its problem's type, and what the app compares it
   const { person } = setUp();
   const { client } = await person('Linh');
   const [identity] = (await client.account()).identities;
-  const error = await refusal(client.removeIdentity(identity.id));
+  // The last identity is refused before the ID token is read.
+  const error = await refusal(client.removeIdentity(identity.id, 'not-a-token'));
   expect(error).toBeInstanceOf(Refused);
   const refused = error as Refused;
   expect([refused.status, refused.type]).toEqual([409, '/app/v1/problems/last_identity']);
@@ -187,6 +188,56 @@ test("a refused request carries its problem's type, and what the app compares it
   const missing = (await refusal(client.home('01a1a06c-1400-7ffd-b448-26955bb4d510'))) as Refused;
   expect([missing.status, missing.type]).toEqual([404, 'about:blank']);
   expect([refused.stale, missing.stale]).toEqual([false, false]);
+});
+
+test('linking, removing and ending the other sessions send what the app API 1.16 asks', async () => {
+  const { cloud, signIn, person, spy } = setUp();
+  const { client } = await person('Linh');
+  // Her tablet, and another account.
+  const { client: tablet } = await person('Linh');
+  const { client: minh } = await person('Minh');
+  const [development] = (await client.account()).identities;
+  // A fresh sign-in with the account's own identity, then with Apple, each with its nonce.
+  const own = await signIn.developmentIdToken({
+    nonce: (await signIn.nonce()).nonce,
+    display_name: 'Linh',
+    email: 'linh@example.com',
+  });
+  const apple = { subject: '000000.linh.0000', email: 'x7q2k9@privaterelay.appleid.com' };
+  const added = cloud.signInWith('apple', apple, (await signIn.nonce()).nonce);
+  const signedIn = { idToken: added.idToken, authorizationCode: added.authorizationCode };
+  expect((await client.linkIdentity(signedIn, own)).provider).toBe('apple');
+  const sent = () => {
+    const { method, target, body } = spy.requests.at(-1)!;
+    return { method, target, body: body === undefined ? undefined : JSON.parse(body) };
+  };
+  expect(sent()).toEqual({
+    method: 'POST',
+    target: '/app/v1/account/identities',
+    body: {
+      id_token: added.idToken,
+      authorization_code: added.authorizationCode,
+      account_id_token: own,
+    },
+  });
+  // Removing the development identity, with Apple's that stays, which needs no code.
+  const stays = cloud.signInWith('apple', apple, (await signIn.nonce()).nonce).idToken;
+  await client.removeIdentity(development.id, stays);
+  expect(sent()).toEqual({
+    method: 'POST',
+    target: `/app/v1/account/identities/${development.id}:delete`,
+    body: { id_token: stays },
+  });
+  expect((await client.account()).identities.map((each) => each.provider)).toEqual(['apple']);
+  await client.endOtherSessions();
+  expect(sent()).toEqual({
+    method: 'POST',
+    target: '/app/v1/account/sessions:deleteOthers',
+    body: undefined,
+  });
+  expect(await refusal(tablet.account())).toBeInstanceOf(SignedOut);
+  expect((await minh.account()).display_name).toBe('Minh');
+  expect((await client.account()).display_name).toBe('Linh');
 });
 
 test('a change sent with an ETag that is no longer the latest is refused as stale', async () => {
@@ -388,6 +439,19 @@ test('an answer that breaks the protocol fails where it arrives, and names no va
   expect(await refusal(client.account())).toBeInstanceOf(ProtocolError);
 });
 
+test('a request that no side could hold is not sent, and fails naming no value', async () => {
+  const { person, spy } = setUp();
+  const { client } = await person('Linh');
+  const { etag } = await client.account();
+  const sent = spy.requests.length;
+  // A lone surrogate, which JSON.stringify writes as an escape that every side refuses.
+  const broken = `secret${String.fromCharCode(0xd800)}`;
+  const error = await refusal(client.updateAccount({ display_name: broken }, etag));
+  expect(error).toBeInstanceOf(ProtocolError);
+  expect(error.message).toBe('updateAccount: / holds a U+0000 or a lone surrogate');
+  expect(spy.requests).toHaveLength(sent);
+});
+
 test('a body is read from UTF-8 where it is read, and not where the cloud cannot serve', async () => {
   const { person, spy } = setUp();
   const { client } = await person('Linh');
@@ -411,19 +475,27 @@ test('a body is read from UTF-8 where it is read, and not where the cloud cannot
   expect(await refusal(client.account())).toBeInstanceOf(Unavailable);
 });
 
-test('a new invitation without its code breaks the protocol, though a listed one has none', async () => {
+test('a new invitation without its code or its link breaks the protocol, though a listed one has neither', async () => {
   const { person, spy } = setUp();
   const { client } = await person('Linh');
   const home = await client.createHome(HOME);
-  const { code: _, ...listed } = await client.createInvitation(home.id);
-  spy.instead.push(async () => ({
-    status: 201,
-    headers: {},
-    body: new TextEncoder().encode(JSON.stringify(listed)),
-  }));
-  expect((await refusal(client.createInvitation(home.id))).message).toBe(
-    'createInvitation: /code is missing',
-  );
+  const made = await client.createInvitation(home.id);
+  // The link at the cloud's public pages, ending with the code (the app API 1.16, Invitations).
+  expect(made.join_url).toBe(`${SETTINGS.simulated.pages}/join#${made.code}`);
+  const { code: _, join_url: _link, ...listed } = made;
+  const answer = (body: object) =>
+    spy.instead.push(async () => ({
+      status: 201,
+      headers: {},
+      body: new TextEncoder().encode(JSON.stringify(body)),
+    }));
+  const refused = async () => (await refusal(client.createInvitation(home.id))).message;
+  answer(listed);
+  expect(await refused()).toBe('createInvitation: /code is missing');
+  answer({ ...listed, code: made.code });
+  expect(await refused()).toBe('createInvitation: /join_url is missing');
+  answer({ ...made, join_url: `${SETTINGS.simulated.pages}/join#${'A'.repeat(43)}` });
+  expect(await refused()).toBe('createInvitation: /join_url does not end with the code');
 });
 
 test('a status of 500 or more is Unavailable, with how long to wait', async () => {

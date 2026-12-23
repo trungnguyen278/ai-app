@@ -22,6 +22,8 @@ import {
   instant,
   newToken,
   sorted,
+  trimmed,
+  trimmedIfGiven,
   uuid,
   type Home,
   type Invitation,
@@ -65,7 +67,7 @@ export function createHome(context: Context, request: Incoming): CloudResponse {
   checkHomesOf(context, account.id);
   const home: Home = {
     id: context.ids.next(),
-    name: body.name,
+    name: trimmed(body.name),
     timeZone: body.time_zone,
     languages: [...body.languages],
     createTime: context.now,
@@ -100,7 +102,7 @@ export function changeHome(context: Context, request: Incoming, [id]: string[]):
   checkMayManage(view.member);
   checkEtag(request, changes.etag, etag(view.home.version), 'the home');
   const { home } = view;
-  home.name = changes.name ?? home.name;
+  home.name = trimmedIfGiven(changes.name) ?? home.name;
   home.timeZone = changes.time_zone ?? home.timeZone;
   home.languages = changes.languages ?? home.languages;
   home.version += 1;
@@ -131,7 +133,7 @@ export function deleteHome(context: Context, request: Incoming, [id]: string[]):
   const principal = authenticate(context, request);
   const body = request.json('id_token_request');
   const homeId = itemId(id);
-  recentSignIn(context, accountOf(context, principal), body.id_token, body.authorization_code);
+  recentSignIn(context, accountOf(context, principal), body.id_token);
   const view = inHome(context, homeId, principal);
   checkOwner(view.member);
   if (hasOtherAccounts(context, homeId, view.member.id)) {
@@ -181,7 +183,7 @@ export function addProfile(context: Context, request: Incoming, [id]: string[]):
   const profile: Member = {
     id: context.ids.next(),
     homeId,
-    displayName: body.display_name,
+    displayName: trimmed(body.display_name),
     createTime: context.now,
     version: 1,
   };
@@ -208,7 +210,7 @@ export function changeMember(context: Context, request: Incoming, ids: string[])
   }
   checkEtag(request, changes.etag, etag(target.version), 'the person');
   const demoted = target.role === 'admin' && changes.role === 'member';
-  target.displayName = changes.display_name ?? target.displayName;
+  target.displayName = trimmedIfGiven(changes.display_name) ?? target.displayName;
   target.role = (changes.role as Member['role']) ?? target.role;
   target.version += 1;
   if (demoted) {
@@ -279,7 +281,9 @@ export function createInvitation(
     expireTime: context.now + context.settings.invitation_lifetime * 1000,
   };
   context.state.invitations.set(invitation.id, invitation);
-  return json({ ...invitationAnswer(invitation), code: invitation.code }, 201);
+  // The link that the app shares, at the cloud's public pages, as ai-cloud's join_url builds it.
+  const link = `${context.settings.pages}/join#${invitation.code}`;
+  return json({ ...invitationAnswer(invitation), code: invitation.code, join_url: link }, 201);
 }
 
 export function listInvitations(
