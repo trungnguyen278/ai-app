@@ -224,7 +224,9 @@ describe('renaming', () => {
     await fireEvent.changeText(screen.getByTestId('person-name'), '  Minh Anh ');
     await fireEvent.press(screen.getByRole('button', { name: 'Save the name' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save the name' })).toBeNull());
-    expect(screen.getByDisplayValue('Minh Anh')).toBeOnTheScreen();
+    // The field shows the new name with TanStack Query's next notice, a tick later. Its raw value:
+    // RNTL's matchers trim, and so match what was typed too.
+    await waitFor(() => expect(screen.getByTestId('person-name').props.value).toBe('Minh Anh'));
     expect((await at.api.members(at.home.id)).members.map((m) => m.display_name)).toContain(
       'Minh Anh',
     );
