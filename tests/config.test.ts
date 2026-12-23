@@ -29,7 +29,9 @@ import appConfig, {
   SOURCE_LANGUAGE,
 } from '@/app.config';
 import { CATALOGS, SOURCE } from '@/src/shared/catalog';
+import { JOIN_PATH } from '@/src/shared/cloud/links';
 import { PALETTE } from '@/src/shared/design';
+import { accepts } from '@/src/shared/protocols';
 
 const CONFIG = join(__dirname, '..', 'config');
 
@@ -238,9 +240,23 @@ describe("the links' host (ai-platform's ADR-0022, decision 5)", () => {
         [CLOUD_ADDRESS_VARIABLE]: address,
         [LINKS_HOST_VARIABLE]: 'links.example',
       };
-      expect(() => loadSettings('development', directory, variables)).toThrow('/cloud/links_host');
+      // The development app, which reaches a developer's cloud over http://, is told so first.
+      expect(() => loadSettings('development', directory, variables)).toThrow(
+        "/cloud/links_host is set, which needs a real cloud's https:// address",
+      );
     },
   );
+
+  test('is claimed by the release alone, whose identity the host names', () => {
+    const named = { ...cloud, [LINKS_HOST_VARIABLE]: 'links.example' };
+    expect(loadSettings('production').app.claims_links).toBe(true);
+    expect(() => loadSettings('development', directory, named)).toThrow(
+      '/cloud/links_host is set, but app.claims_links keeps this app from claiming a host',
+    );
+    writeFileSync(join(directory, 'local.toml'), '[app]\nclaims_links = false\n');
+    expect(() => loadSettings('production', directory, named)).toThrow('app.claims_links');
+    expect(loadSettings('production', directory, cloud).cloud.links_host).toBe('');
+  });
 
   test.each([
     'Links.example',
@@ -251,11 +267,48 @@ describe("the links' host (ai-platform's ADR-0022, decision 5)", () => {
     '-links.example',
   ])('is a domain name in lowercase, never %j', (host) => {
     const variables = { ...cloud, [LINKS_HOST_VARIABLE]: host };
-    expect(() => loadSettings('development', directory, variables)).toThrow(
+    expect(() => loadSettings('production', directory, variables)).toThrow(
       '/cloud/links_host must match',
     );
   });
 });
+
+describe("an invitation's link (the app API 1.16, Invitations)", () => {
+  const CODE = 'A'.repeat(43);
+  const invitation = (pages: string) => ({
+    id: '00000000-0000-4000-8000-000000000000',
+    invited_by: 'Linh',
+    create_time: '2026-12-23T00:00:00Z',
+    expire_time: '2026-12-30T00:00:00Z',
+    code: CODE,
+    join_url: `${pages}${JOIN_PATH}#${CODE}`,
+  });
+  const pages = (address: string) => {
+    writeFileSync(join(directory, 'local.toml'), `[cloud.simulated]\npages = "${address}"\n`);
+    return loadSettings('production', directory).cloud.simulated.pages;
+  };
+
+  test("is at the path that the build claims and that the app's route opens", () => {
+    expect(appLinks('links.example').android.intentFilters[0].data[0].path).toBe(JOIN_PATH);
+    expect(existsSync(join(__dirname, '..', 'app', `${JOIN_PATH.slice(1)}.tsx`))).toBe(true);
+  });
+
+  test("keeps within the app API's length at the longest pages' address that the settings take", () => {
+    const schema = JSON.parse(readFileSync(join(CONFIG, 'schema.json'), 'utf8')) as PagesSchema;
+    const { maxLength } = schema.properties.cloud.properties.simulated.properties.pages;
+    const longest = `https://${'p'.repeat(maxLength - 'https://'.length)}`;
+    expect(accepts('invitation', invitation(pages(longest)))).toBe(true);
+    expect(() => pages(`${longest}p`)).toThrow('/cloud/simulated/pages must NOT have more than');
+    expect(accepts('invitation', invitation(`${longest}p`))).toBe(false);
+  });
+});
+
+/** Where config/schema.json bounds the simulated cloud's pages' address. */
+interface PagesSchema {
+  properties: {
+    cloud: { properties: { simulated: { properties: { pages: { maxLength: number } } } } };
+  };
+}
 
 /** A JSON Schema, or a part of one. */
 type Schema = Record<string, unknown>;
@@ -330,7 +383,7 @@ describe("Expo's configuration", () => {
     ]);
   });
 
-  test("asks for the camera and for Bluetooth in each catalog's language, and never for the microphone", () => {
+  test("asks for the camera, Bluetooth and Face ID in each catalog's language, and never for the microphone", () => {
     const camera = expo().plugins?.find(
       (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-camera',
     );
@@ -353,6 +406,13 @@ describe("Expo's configuration", () => {
         bluetoothAlwaysPermission: CATALOGS.en['native.bluetooth'],
       },
     ]);
+    const lock = expo().plugins?.find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-local-authentication',
+    );
+    expect(lock).toEqual([
+      'expo-local-authentication',
+      { faceIDPermission: CATALOGS.en['native.face_id'] },
+    ]);
     expect(expo().locales).toEqual(
       Object.fromEntries(
         Object.entries(CATALOGS).map(([language, messages]) => [
@@ -361,6 +421,7 @@ describe("Expo's configuration", () => {
             ios: {
               NSCameraUsageDescription: messages['native.camera'],
               NSBluetoothAlwaysUsageDescription: messages['native.bluetooth'],
+              NSFaceIDUsageDescription: messages['native.face_id'],
             },
           },
         ]),
@@ -453,6 +514,7 @@ describe("Expo's configuration", () => {
           NSCameraUsageDescription: messages['native.camera'],
           NSBluetoothAlwaysUsageDescription: messages['native.bluetooth'],
           NSLocalNetworkUsageDescription: messages['native.local_network'],
+          NSFaceIDUsageDescription: messages['native.face_id'],
         },
       });
     }
@@ -531,5 +593,18 @@ describe("Expo's configuration", () => {
     expect(exp.ios?.infoPlist?.NSAppTransportSecurity).toEqual(
       appTransportSecurity('dev-box.example'),
     );
+  });
+
+  test("gives iOS Face ID's reason, which every plugin that names it writes", async () => {
+    // Expo runs the plugins' mods in reverse: the first plugin that writes a key writes it last,
+    // and expo-secure-store's would have deleted the reason that expo-local-authentication wrote.
+    const root = join(__dirname, '..');
+    const { exp } = getConfig(root, { skipSDKVersionRequirement: true, isModdedConfig: true });
+    const compiled = await compileModsAsync(exp, {
+      projectRoot: root,
+      platforms: ['ios'],
+      introspect: true,
+    });
+    expect(compiled.ios?.infoPlist?.NSFaceIDUsageDescription).toBe(CATALOGS.en['native.face_id']);
   });
 });

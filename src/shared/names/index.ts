@@ -13,6 +13,7 @@ export {
   holdsStrays,
   NAME_MAX,
   REFUSED,
+  refusedForStrays,
   selected,
   SELECTORS,
   shown,

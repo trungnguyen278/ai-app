@@ -35,6 +35,7 @@ const PHRASES: Readonly<Record<number, string>> = {
   415: 'Unsupported Media Type',
   422: 'Unprocessable Content',
   429: 'Too Many Requests',
+  502: 'Bad Gateway',
   504: 'Gateway Timeout',
 };
 
@@ -60,6 +61,7 @@ const TYPED: Readonly<Record<ProblemCode, [number, string]>> = {
   update_unavailable: [409, 'Update unavailable'],
   update_in_progress: [409, 'Update in progress'],
   unknown_channel: [409, 'Unknown channel'],
+  drop_in_unavailable: [409, 'Drop in unavailable'],
 };
 
 /** An answer, thrown from where a request is refused to where it is answered. */

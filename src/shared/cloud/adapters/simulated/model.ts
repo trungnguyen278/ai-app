@@ -173,11 +173,26 @@ export interface Release {
 }
 
 /** What a device says in its hello (the cloud link, Hello): what it is, the version of the cloud
- *  link that it speaks, and its updates, which only a device that updates itself reports. */
+ *  link that it speaks, its updates, which only a device that updates itself reports, its Drop
+ *  In setting, which only a device that takes Drop Ins reports, and the safety classes that its
+ *  owner allows. */
 export interface Hello extends Description {
   link: string;
   update?: UpdateReport;
+  drop_in?: DropInReport;
+  /** None, when absent (SEC-8, SEC-9). */
+  allowed_classes?: string[];
 }
+
+/** A device's Drop In setting, as it reports it (the cloud link 3.15, Drop In). The simulated
+ *  cloud gives no choice back to a device that lost its data, so it reads no `default`. */
+export interface DropInReport {
+  on: boolean;
+}
+
+/** A device's answer to `drop_in.configure`: its setting as the request leaves it, in a
+ *  `device.changed`, or an `error` with its code (the cloud link 3.15, Drop In). */
+export type DropInAnswer = { drop_in: DropInReport } | { error: string };
 
 /** One of the update requests that the cloud relays to a device (the cloud link, Update
  *  requests). */
@@ -192,11 +207,13 @@ export type UpdateAnswer = { update: UpdateReport } | { error: string };
 /**
  * A device's side of its session on the cloud link, as far as the simulated cloud asks it
  * anything: an update request, which a device that does not update itself answers
- * `not_supported`, as one that lacks `answer` does; an update notice; and the `bye` that ends
- * the session.
+ * `not_supported`, as one that lacks `answer` does; `drop_in.configure`, which one that takes
+ * no Drop In answers so, as one that lacks `configureDropIn` does; an update notice; and the
+ * `bye` that ends the session.
  */
 export interface DeviceSession {
   answer?(request: UpdateRequest): Promise<UpdateAnswer>;
+  configureDropIn?(on: boolean): Promise<DropInAnswer>;
   notice?(channel: string, version: string): void;
   bye?(reason: string): void;
 }
@@ -216,6 +233,11 @@ export interface Device {
   link?: string;
   /** Its updates, as its latest hello or `device.changed` reported them. */
   update?: UpdateReport;
+  /** Its Drop In setting, as its latest hello or `device.changed` reported it: absent when its
+   *  latest hello carried none. */
+  dropIn?: DropInReport;
+  /** The safety classes that its owner allows, as its latest hello said. */
+  allowedClasses?: readonly string[];
   /** Whether its control channel is open now. */
   connected: boolean;
   /** Its side of the session open now, if one is. */
@@ -274,6 +296,9 @@ export class State {
   readonly lowests = new Map<string, string>();
   /** The channel files, by channel, as the cloud last read them (the update channels). */
   readonly channels = new Map<string, ChannelFile>();
+  /** The service's Drop In switch, on the cloud's admin page (the app API 1.17, Dropping in):
+   *  as the settings start it. */
+  dropInService = false;
 
   /** The account whose identity this is, if any. */
   accountOf(provider: Provider, subject: string): Account | undefined {

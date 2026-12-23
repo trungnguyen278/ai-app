@@ -3,7 +3,7 @@ import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { mayManage } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
-import { failureMessage, Refused, Unavailable, type ProblemCode } from '@/src/shared/cloud';
+import { failureMessage, Refused, type ProblemCode } from '@/src/shared/cloud';
 import {
   Button,
   ChoiceList,
@@ -19,7 +19,7 @@ import type { App } from '@/src/shared/protocols';
 import { useOffline } from '@/src/shared/queries';
 
 import { kindOf } from '../domain/kinds';
-import { unknownOutcome, type Outcome } from '../domain/later';
+import { late, unknownOutcome, type Outcome } from '../domain/later';
 import {
   channelName,
   channelsOf,
@@ -37,11 +37,6 @@ import {
 import { useUpdateRequest, type UpdateRequest } from '../services/devices';
 
 type Translate = ReturnType<typeof useText>;
-
-/** Whether the device did not answer within the cloud's wait (the app API, Updating a device). */
-function late(error: Error): boolean {
-  return error instanceof Unavailable && error.status === 504;
-}
 
 /** What the page tells of a required update: by kind, for a device that installs it by itself. */
 function requiredBy(device: App.Device): string {

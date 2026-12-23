@@ -128,7 +128,14 @@
     "app": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "slug", "scheme", "android_package", "ios_bundle_identifier"],
+      "required": [
+        "name",
+        "slug",
+        "scheme",
+        "android_package",
+        "ios_bundle_identifier",
+        "claims_links"
+      ],
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 50 },
         "slug": { "type": "string", "pattern": "^[a-z0-9-]+$" },
@@ -142,6 +149,10 @@
           "description": "Apple's rule: letters, digits, hyphens and periods",
           "type": "string",
           "pattern": "^[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+$"
+        },
+        "claims_links": {
+          "description": "Whether the app may claim cloud.links_host: only the one that the host's files name (ai-platform's ADR-0022, decision 5)",
+          "type": "boolean"
         }
       }
     },
@@ -223,6 +234,7 @@
             "challenge_lifetime",
             "devices_per_home",
             "device_answer_timeout",
+            "drop_in_service",
             "nonce_rate",
             "invitation_rate",
             "challenge_rate"
@@ -277,6 +289,7 @@
               "description": "At most the app API's device_answer_timeout (1.13, Limits): loadSettings checks it",
               "$ref": "#/$defs/seconds"
             },
+            "drop_in_service": { "type": "boolean" },
             "nonce_rate": { "$ref": "#/$defs/rate" },
             "invitation_rate": { "$ref": "#/$defs/rate" },
             "challenge_rate": { "$ref": "#/$defs/rate" }

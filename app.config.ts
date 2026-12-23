@@ -22,8 +22,6 @@ export const ENVIRONMENT_VARIABLE = 'AI_APP_ENVIRONMENT';
 export const CLOUD_ADDRESS_VARIABLE = 'AI_APP_CLOUD_ADDRESS';
 // Beside it, the host of the links that open the app (ai-platform's ADR-0022, decision 5).
 export const LINKS_HOST_VARIABLE = 'AI_APP_LINKS_HOST';
-// The path of an invitation's link on that host (the app API 1.16, Invitations).
-const JOIN_PATH = '/join';
 
 const CONFIG_DIR = join(__dirname, 'config');
 const LOCALES_DIR = join(__dirname, 'locales');
@@ -31,6 +29,9 @@ const LOCALES_DIR = join(__dirname, 'locales');
 export const SOURCE_LANGUAGE = 'en';
 // The design system's colours (ADR-0003), which the splash screen shares with the app.
 const PALETTE = join(__dirname, 'src', 'shared', 'design', 'palette.json');
+// The paths of the links that the cloud gives (the app API 1.16, Invitations), which the app
+// shares with the links that a build claims: src/shared/cloud/links.ts.
+const LINKS = join(__dirname, 'src', 'shared', 'cloud', 'links.json');
 
 /**
  * The most seconds that the cloud waits for a device's answer to an update request that it
@@ -48,6 +49,7 @@ export interface Settings {
     scheme: string;
     android_package: string;
     ios_bundle_identifier: string;
+    claims_links: boolean;
   };
   studio: { enabled: boolean };
   sign_in: { providers: string[] };
@@ -84,6 +86,7 @@ export interface Settings {
       challenge_lifetime: number;
       devices_per_home: number;
       device_answer_timeout: number;
+      drop_in_service: boolean;
       nonce_rate: { limit: number; period: number };
       invitation_rate: { limit: number; period: number };
       challenge_rate: { limit: number; period: number };
@@ -164,6 +167,13 @@ export function loadSettings(
       "configuration: /cloud/links_host is set, which needs a real cloud's https:// address",
     );
   }
+  // The host's files name the release alone, so that another app claims no host (decision 5).
+  if (settings.cloud.links_host && !settings.app.claims_links) {
+    throw new Error(
+      'configuration: /cloud/links_host is set, but app.claims_links keeps this app from ' +
+        "claiming a host, which only the app that the host's files name may",
+    );
+  }
   // The app API's limit on the cloud's wait for a device (Limits): a device's page follows a
   // request at least as long as any cloud waits, the app waits longer than that for the cloud's
   // answer, and the simulated cloud waits no longer (Updating a device).
@@ -237,6 +247,7 @@ export const NATIVE_MESSAGES = {
   NSCameraUsageDescription: 'native.camera',
   NSBluetoothAlwaysUsageDescription: 'native.bluetooth',
   NSLocalNetworkUsageDescription: 'native.local_network',
+  NSFaceIDUsageDescription: 'native.face_id',
 } as const;
 
 type NativeKey = keyof typeof NATIVE_MESSAGES;
@@ -266,13 +277,14 @@ export function nativeLocales(
  * Expo's guides to Android App Links and iOS Universal Links write them so (read 2026-12-23).
  */
 export function appLinks(host: string) {
+  const { join: path } = JSON.parse(readFileSync(LINKS, 'utf8')) as { join: string };
   return {
     android: {
       intentFilters: [
         {
           action: 'VIEW',
           autoVerify: true,
-          data: [{ scheme: 'https', host, path: JOIN_PATH }],
+          data: [{ scheme: 'https', host, path }],
           category: ['BROWSABLE', 'DEFAULT'],
         },
       ],
@@ -423,8 +435,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
       ['expo-localization', { supportedLocales: { android: languages, ios: languages } }],
       // The session's refresh token: kept out of Android's backups, from which it could not be
-      // decrypted. No read asks for Face ID, so iOS gets no reason to give for it.
-      ['expo-secure-store', { faceIDPermission: false }],
+      // decrypted. No read asks for Face ID, but its plugin writes iOS's reason for it, which the
+      // phone's lock needs (below): it writes the same, since Expo runs the plugins' mods in
+      // reverse, and the first that names a key writes it last.
+      ['expo-secure-store', { faceIDPermission: reason('NSFaceIDUsageDescription') }],
       // The camera reads QR codes, and records nothing: no microphone on either platform. iOS's
       // reason is English's, which each language's `locales` replaces.
       [
@@ -446,6 +460,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           bluetoothAlwaysPermission: reason('NSBluetoothAlwaysUsageDescription'),
         },
       ],
+      // The phone's own lock before a sensitive action, as turning Drop In on (ADR-0025): Face ID
+      // on an iPhone that has it, which iOS asks a reason for, and the passcode otherwise.
+      ['expo-local-authentication', { faceIDPermission: reason('NSFaceIDUsageDescription') }],
     ],
     extra: { ...config.extra, settings: runtimeSettings(settings) },
     experiments: { typedRoutes: true },

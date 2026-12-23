@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The simulated cloud (ADR-0004, decision 3): the app API 1.13 in memory, behind the transport
+// The simulated cloud (ADR-0004, decision 3): the app API 1.17 in memory, behind the transport
 // port, as ai-cloud serves it. The development app runs on it with no cloud, and the tests run
 // on it end to end; ai-platform's examples are replayed against it, as against ai-cloud, so
 // that it keeps to the protocol. It is a development cloud: its provider signs anyone in, and it
@@ -19,6 +19,7 @@ import {
   type ChannelFile,
   type Clock,
   type DeviceSession,
+  type DropInReport,
   type Hello,
   type Random,
   type UpdateReport,
@@ -76,6 +77,11 @@ const ROUTES: readonly (readonly [Method, RegExp, Handler])[] = [
     new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:configureUpdates$`),
     devices.configureUpdates,
   ],
+  [
+    'POST',
+    new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:configureDropIn$`),
+    devices.configureDropIn,
+  ],
 ];
 
 /** What the simulated cloud takes from its surroundings, which tests replace. */
@@ -104,6 +110,7 @@ export class SimulatedCloud implements Transport {
     this.random = options.random ?? cryptoRandom;
     this.sleep = options.sleep ?? wait;
     this.ids = new Uuids(this.random, this.clock);
+    this.state.dropInService = settings.drop_in_service;
   }
 
   async send(request: CloudRequest): Promise<CloudResponse> {
@@ -153,6 +160,17 @@ export class SimulatedCloud implements Transport {
     devices.reportUpdate(this.context(), key, update);
   }
 
+  /** A simulated device reports its Drop In setting in its session, turned off among its own
+   *  settings (the cloud link 3.15, `device.changed`). */
+  reportDropIn(key: PublicJwk, dropIn: DropInReport): void {
+    devices.reportDropIn(this.context(), key, dropIn);
+  }
+
+  /** A simulated device reports the safety classes that its owner allows, in its session. */
+  reportAllowedClasses(key: PublicJwk, classes: string[]): void {
+    devices.reportAllowedClasses(this.context(), key, classes);
+  }
+
   /** A simulated device's control channel closes, as when the device stops. */
   disconnectDevice(key: PublicJwk): void {
     devices.disconnect(this.context(), key);
@@ -162,6 +180,12 @@ export class SimulatedCloud implements Transport {
    *  `model`, or any, if it is undefined (the cloud link, Update required). */
   setLowest(kind: string, model: string, software: string | undefined): void {
     updates.setLowest(this.state, kind, model, software);
+  }
+
+  /** The cloud's operator turns the service's Drop In switch on or off, on its admin page, where
+   *  it starts off (the app API 1.17, Dropping in). */
+  allowDropIn(on: boolean): void {
+    this.state.dropInService = on;
   }
 
   /** A channel's publisher serves `file`, which the cloud reads (the update channels). */

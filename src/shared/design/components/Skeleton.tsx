@@ -50,7 +50,9 @@ export function Skeleton({ width, height, radius = RADIUS.sm, style }: SkeletonP
           style={[
             StyleSheet.absoluteFill,
             {
-              backgroundImage: `linear-gradient(90deg, ${clear}, ${color.shimmer}, ${clear})`,
+              // Each stop placed where CSS places it (CSS Images 3, 3.4.3): React Native's Android
+              // side logs a stop without a position as a fault, once a stop at each mount.
+              backgroundImage: `linear-gradient(90deg, ${clear} 0%, ${color.shimmer} 50%, ${clear} 100%)`,
               transform: [{ translateX: '-100%' }],
               animationName: SWEEP,
               animationDuration: WAIT.shimmer,

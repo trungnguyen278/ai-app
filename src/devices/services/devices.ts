@@ -133,3 +133,18 @@ export function useUpdateRequest(homeId: string, deviceId: string) {
     onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
   });
 }
+
+/**
+ * Turn a device's Drop In on or off (the app API 1.17, Dropping in: Its setting). The cloud
+ * relays it as an update request: the device as its answer leaves it goes into the cache at
+ * once, and the devices are read again either way, as after an update request.
+ */
+export function useConfigureDropIn(homeId: string, deviceId: string) {
+  const cloud = useCloud();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => cloud.configureDropIn(homeId, deviceId, on),
+    onSuccess: (device) => queries.setQueryData(devicesOf(homeId), answered(device)),
+    onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
+  });
+}

@@ -53,6 +53,10 @@ describe('signing in', () => {
     expect(
       screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
     ).toBeOnTheScreen();
+    // Too long without the selector too: the length is the fault to mend.
+    await fireEvent.changeText(screen.getByTestId('sign-in-name'), `\ufe0f${'L'.repeat(101)}`);
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByTestId('sign-in-name'), 'Linh');
     await fireEvent.changeText(screen.getByTestId('sign-in-email'), 'linh@');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));

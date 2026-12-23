@@ -7,6 +7,8 @@
 // what a check cannot do: show a value, and keep a name as it is typed. tests/shared/names.test.ts
 // holds them to the patterns of the pinned schema, at every code point.
 
+import { accepts } from '@/src/shared/protocols';
+
 /** Code points, as ranges from the first to the last of each, both included. */
 export type Ranges = readonly (readonly [number, number])[];
 
@@ -172,6 +174,15 @@ export function typed(text: string): string {
  */
 export function holdsStrays(name: string): boolean {
   return selected(untagged(name)) !== name;
+}
+
+/**
+ * Whether the strays are what the app API refuses in `name`: it holds some, and is accepted
+ * without them. A field's fault then names them; a name that breaks another rule too, such as
+ * its length, keeps that rule's fault, which the person can see and mend.
+ */
+export function refusedForStrays(name: string): boolean {
+  return holdsStrays(name) && accepts('name', selected(untagged(name)));
 }
 
 /** `text` without the tags outside a flag (rule 4): a flag keeps its own. */

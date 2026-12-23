@@ -5,6 +5,7 @@ import type {
   ChannelFile,
   DeviceHello,
   DeviceSession,
+  DropInAnswer,
   UpdateAnswer,
   UpdateRequest,
 } from '@/src/shared/cloud';
@@ -30,16 +31,23 @@ export function stable(
 }
 
 /** The device's side of its session: it notes what the cloud tells it and asks of it, and
- *  answers as `reply` does. */
+ *  answers as `reply` does, and its Drop In setting as `dropInReply` does. */
 export class Session implements DeviceSession {
   readonly asked: UpdateRequest[] = [];
   readonly notices: [string, string][] = [];
   readonly byes: string[] = [];
   reply: (request: UpdateRequest) => Promise<UpdateAnswer> = async () => ({ update: UPDATE });
+  readonly dropIns: boolean[] = [];
+  dropInReply: (on: boolean) => Promise<DropInAnswer> = async (on) => ({ drop_in: { on } });
 
   answer(request: UpdateRequest): Promise<UpdateAnswer> {
     this.asked.push(request);
     return this.reply(request);
+  }
+
+  configureDropIn(on: boolean): Promise<DropInAnswer> {
+    this.dropIns.push(on);
+    return this.dropInReply(on);
   }
 
   notice(channel: string, version: string): void {

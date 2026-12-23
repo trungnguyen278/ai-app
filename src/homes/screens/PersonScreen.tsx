@@ -19,7 +19,7 @@ import {
   TYPE,
 } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
-import { holdsStrays } from '@/src/shared/names';
+import { refusedForStrays } from '@/src/shared/names';
 import { accepts, type App } from '@/src/shared/protocols';
 import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
 
@@ -129,7 +129,9 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
       haptic('error');
       setFault(
         text(
-          holdsStrays(chosen) ? 'homes.person.name.hidden_characters' : 'homes.person.name.error',
+          refusedForStrays(chosen)
+            ? 'homes.person.name.hidden_characters'
+            : 'homes.person.name.error',
         ),
       );
       return;

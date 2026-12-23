@@ -18,7 +18,7 @@ import {
   TextField,
   TYPE,
 } from '@/src/shared/design';
-import { holdsStrays, shown } from '@/src/shared/names';
+import { refusedForStrays, shown } from '@/src/shared/names';
 import { goBack } from '@/src/shared/navigation';
 import { accepts, type App } from '@/src/shared/protocols';
 import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
@@ -44,14 +44,15 @@ import {
   useRenameDevice,
   type Renamable,
 } from '../services/devices';
+import { DropIn } from './DropIn';
 import { useDeviceNames } from './names';
 import { RequiredUpdate, Updates } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
- * online, an update that the cloud requires, what it is, its updates, and, for the owner and
- * admins, renaming it and removing it from the home. Two devices may share a name: their pages
- * tell them apart. While the device updates, or must, the page reads it again every
+ * online, an update that the cloud requires, what it is, its Drop In, its updates, and, for the
+ * owner and admins, renaming it and removing it from the home. Two devices may share a name:
+ * their pages tell them apart. While the device updates, or must, the page reads it again every
  * `update_poll` seconds, to follow its install, and so for a while after a request whose outcome
  * may come later (the app API 1.13, Updating a device).
  */
@@ -188,6 +189,7 @@ function DeviceView({
       </View>
       {device.update?.required === true && <RequiredUpdate device={device} name={name} />}
       <About device={device} />
+      <DropIn home={home} device={device} name={name} onLater={onLater} />
       <Updates home={home} device={device} name={name} checking={checking} onLater={onLater} />
       {manages && <Remove home={home} device={device} name={name} />}
     </Screen>
@@ -215,7 +217,7 @@ function NameField({ homeId, device, name }: { homeId: string; device: Renamable
       haptic('error');
       setFault(
         text(
-          holdsStrays(chosen)
+          refusedForStrays(chosen)
             ? 'devices.device.name.hidden_characters'
             : 'devices.device.name.error',
         ),

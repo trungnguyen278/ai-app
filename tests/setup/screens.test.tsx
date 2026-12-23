@@ -123,6 +123,8 @@ function arriving() {
         return 'hello';
       },
       reportUpdate: (key, update) => later.cloud?.reportUpdate(key, update),
+      reportDropIn: (key, dropIn) => later.cloud?.reportDropIn(key, dropIn),
+      reportAllowedClasses: (key, classes) => later.cloud?.reportAllowedClasses(key, classes),
       channelFile: (channel) => later.cloud?.channelFile(channel),
       publishChannel: (file) => later.cloud?.publishChannel(file),
       setLowest: (kind, model, software) => later.cloud?.setLowest(kind, model, software),
@@ -291,6 +293,10 @@ describe('adding a device', () => {
     expect(
       screen.getByText('This name contains hidden characters. Type it instead of pasting it.'),
     ).toBeOnTheScreen();
+    // Too long without the selector too: the length is the fault to mend.
+    await type('setup-name', `\ufe0f${'B'.repeat(101)}`);
+    await fireEvent.press(screen.getByRole('button', CONTINUE));
+    expect(screen.getByText('Type a name of up to 100 characters.')).toBeOnTheScreen();
 
     // Renamed meanwhile, on another phone: said so, and what the person typed is sent again.
     const id = device.id.toLowerCase();

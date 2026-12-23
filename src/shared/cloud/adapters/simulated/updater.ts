@@ -2,13 +2,16 @@
 // A simulated device's side of its updates (the cloud link, Updates, Update notices, Update
 // requests and Update required; the update channels): what it reports, the releases that it
 // chooses from its channel's file, the update requests that it answers, and its installs, which
-// take a step at a time. The studio's simulated devices update so, and tests drive one.
+// take a step at a time; and its Drop In setting, which the cloud relays alike (3.15, Drop In).
+// The studio's simulated devices update so, and tests drive one.
 import { choose, compareVersions, readVersion } from './updates';
 import type { HelloAnswer } from './devices';
 import type {
   ChannelFile,
   Description,
   DeviceSession,
+  DropInAnswer,
+  DropInReport,
   Hello,
   InstallReport,
   UpdateAnswer,
@@ -22,6 +25,8 @@ import type { PublicJwk } from './registration';
 export interface DeviceCloud {
   connectDevice(key: PublicJwk, hello: Hello, session: DeviceSession): HelloAnswer;
   reportUpdate(key: PublicJwk, update: UpdateReport): void;
+  reportDropIn(key: PublicJwk, dropIn: DropInReport): void;
+  reportAllowedClasses(key: PublicJwk, classes: string[]): void;
   channelFile(channel: string): ChannelFile | undefined;
 }
 
@@ -40,9 +45,13 @@ export interface SimulatedUpdaterOptions {
   onGone?: () => void;
 }
 
-// The version of the cloud link that the simulated devices speak: 3.9, which carries the update
-// requests and notices (ai-platform, protocols/cloud).
-export const LINK = '3.9';
+// The version of the cloud link that the simulated devices speak: 3.15, which carries the update
+// requests and notices, since 3.9, and Drop In, since 3.15 (ai-platform, protocols/cloud).
+export const LINK = '3.15';
+// The safety classes that a device's owner may allow (the cloud link, Capabilities; SEC-8): it
+// takes a Drop In only while `privacy` is allowed.
+const INFORMATIONAL = 'informational';
+const PRIVACY = 'privacy';
 // The channels that they can follow, `stable` first, their default (the app API, Updating a
 // device: `channel`).
 const CHANNELS = ['stable', 'beta'];
@@ -92,6 +101,10 @@ export class SimulatedUpdater implements DeviceSession {
   charging = true;
   /** The error that its next install fails with, at its install step, if any. */
   failNext: string | undefined;
+  /** Its Drop In setting, off until the owner turns it on in the app (the cloud link 3.15). */
+  dropIn = false;
+  /** Whether its owner allows its `privacy` class, which a Drop In needs too. */
+  privacy = true;
 
   constructor(options: SimulatedUpdaterOptions) {
     this.cloud = options.cloud;
@@ -157,6 +170,21 @@ export class SimulatedUpdater implements DeviceSession {
     this.holdsChanged();
   }
 
+  /** Its own settings turn its Drop In off, and never on, since anyone at the device can open
+   *  them (the cloud link 3.15, Drop In): it tells the cloud in its session. */
+  turnOffDropIn(): void {
+    this.dropIn = false;
+    if (this.link === 'open') this.cloud.reportDropIn(this.key, { on: false });
+    this.changed();
+  }
+
+  /** Its owner allows its `privacy` class, or no longer: it tells the cloud in its session. */
+  setPrivacy(allowed: boolean): void {
+    this.privacy = allowed;
+    if (this.link === 'open') this.cloud.reportAllowedClasses(this.key, this.classes());
+    this.changed();
+  }
+
   /** Its next install fails with `error`, at its install step; or none does. */
   setFailing(error: string | undefined): void {
     this.failNext = error;
@@ -170,6 +198,12 @@ export class SimulatedUpdater implements DeviceSession {
     this.tick(false);
     this.changed();
     return answer;
+  }
+
+  async configureDropIn(on: boolean): Promise<DropInAnswer> {
+    this.dropIn = on;
+    this.changed();
+    return { drop_in: { on } };
   }
 
   notice(channel: string, version: string): void {
@@ -206,10 +240,21 @@ export class SimulatedUpdater implements DeviceSession {
     };
   }
 
+  /** The safety classes that its owner allows, as its hello and its `device.changed` carry them. */
+  classes(): string[] {
+    return this.privacy ? [INFORMATIONAL, PRIVACY] : [INFORMATIONAL];
+  }
+
   private hello(): HelloAnswer {
     const answer = this.cloud.connectDevice(
       this.key,
-      { ...this.device, link: LINK, update: this.report() },
+      {
+        ...this.device,
+        link: LINK,
+        update: this.report(),
+        drop_in: { on: this.dropIn },
+        allowed_classes: this.classes(),
+      },
       this,
     );
     this.link = answer === 'hello' ? 'open' : answer === 'update_required' ? 'refused' : 'gone';
