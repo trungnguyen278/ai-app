@@ -3,7 +3,7 @@
 Each significant decision is a short file: context, decision, alternatives considered and consequences — so that years from now we still know **why**.
 
 - Template: [0000-template.md](0000-template.md). How to write one: the `adr` checklist (`.claude/skills/adr/SKILL.md`).
-- Never edit an old ADR to change a decision; write a new one and mark the old one "Superseded by …".
+- Never rewrite an accepted ADR's text. A later change is recorded in the ADR's header, in its status or a line under its date, and named in its row below: a new ADR that supersedes it, wholly or in part (`Supersedes:` in the new one, `Superseded by` in the old one's status); a new ADR that amends it, adding to it or changing some of its details without replacing it, the two naming each other (`Amends:` and `Amended by:`); or a dated item in its `Revised:` line, for a detail that changes with no new decision, such as a fact that a protocol's new minor or a library's new release changes, or a refinement accepted after a review, the text staying as it was. This repository marks only its own ADRs; how: the `adr` checklist, step 6.
 - These are the app's own decisions. A decision that spans repositories, such as a protocol, is recorded in [ai-platform's decisions](https://github.com/trungnguyen278/ai-platform/tree/main/docs/decisions); cite it as "ai-platform ADR-NNNN".
 
 | # | Decision | Status | Date |
