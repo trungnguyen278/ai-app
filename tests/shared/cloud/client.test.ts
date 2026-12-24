@@ -614,7 +614,9 @@ test("a device's refusals: a registration that does not verify, a device taken, 
     owner.registerDevice(home.id, { registration: await registration(owner, home.id, second) }),
   )) as Refused;
   expect([full.status, full.is('device_limit_reached')]).toEqual([409, true]);
-  const role = (await refusal(member.createDeviceChallenge(home.id))) as Refused;
+  // A member adds devices too, since the app API 1.18; inviting stays the owner's.
+  expect((await member.createDeviceChallenge(home.id)).challenge).toEqual(expect.any(String));
+  const role = (await refusal(member.createInvitation(home.id))) as Refused;
   expect([role.status, role.is('role_required')]).toEqual([403, true]);
   expect((await member.devices(home.id)).devices.map((device) => device.id)).toEqual([ROBOT]);
 });

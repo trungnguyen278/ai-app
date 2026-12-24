@@ -7,7 +7,6 @@ import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import {
   Button,
-  ChoiceList,
   haptic,
   Notice,
   RADIUS,
@@ -24,15 +23,15 @@ import { accepts, type App } from '@/src/shared/protocols';
 import { Outdated, useOffline, useReadSinceOpened } from '@/src/shared/queries';
 
 import { HOMES_READ, membersOf } from '../domain/keys';
-import { demotes, GIVEN_ROLES, hasAccount, roleOf, type GivenRole } from '../domain/people';
-import { mayLeave, mayRemove, mayRename, maySetRole } from '../domain/permissions';
+import { hasAccount, roleOf } from '../domain/people';
+import { mayLeave, mayRemove, mayRename } from '../domain/permissions';
 import { useMembers, useRemoveMember, useUpdateMember } from '../services/homes';
 import { OneHome } from './OneHome';
 
 /**
  * One person in a home, as Google Home's household shows one: their name there and what they
- * are, and what the role of the person who looks lets them do: rename them, make them an admin
- * or a member, remove them, or, for themself, leave. What cannot be undone is confirmed first,
+ * are, and what the role of the person who looks lets them do: rename them, remove them, or,
+ * for themself, leave. What cannot be undone is confirmed first,
  * in the phone's own dialog.
  */
 export function PersonScreen({ homeId, memberId }: { homeId: string; memberId: string }) {
@@ -107,19 +106,9 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
   const what = hasAccount(member.kind)
     ? text(`homes.role.${roleOf(member.role)}`)
     : text('homes.kind.profile');
-  // The change under way, or the last one: a name or a role. Both are sent with the ETag the
-  // page read, so they go one at a time: a second sent meanwhile would be refused as stale, as
-  // if someone else had changed the person.
-  const change = update.variables?.changes;
-  const renaming = update.isPending && change?.display_name !== undefined;
-  const choosing = update.isPending ? change?.role : undefined;
-  // maySetRole leaves the owner out: anyone else with an account is an admin, or a member.
-  const role: GivenRole = roleOf(member.role) === 'admin' ? 'admin' : 'member';
-  const roles = GIVEN_ROLES.map((each) => ({
-    value: each,
-    label: text(`homes.role.${each}`),
-    detail: text(`homes.person.role.${each}`),
-  }));
+  // The change under way, or the last one: the name, sent with the ETag the page read. Since the
+  // app API 1.18 only handing the home over changes a role (ai-platform ADR-0028).
+  const renaming = update.isPending;
 
   function save() {
     // The keyboard's key too, as the button: a change only asks the cloud.
@@ -149,14 +138,6 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
         onError: () => haptic('error'),
       },
     );
-  }
-
-  /**
-   * Give the person `chosen`, at once, as the platforms' lists of options do: the choice shows
-   * it while the cloud is asked, and goes back to the role the cloud has if it refuses.
-   */
-  function choose(chosen: GivenRole) {
-    update.mutate({ member, changes: { role: chosen } }, { onError: () => haptic('error') });
   }
 
   /** Ask before `then`, which cannot be undone: the phone's own dialog, with its cancel. */
@@ -211,18 +192,9 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
     return text(failureMessage(error));
   }
 
-  // Each failure shows by what failed: the name, the role, or removing.
-  const nameFailure =
-    update.isError && change?.display_name !== undefined
-      ? refusal(update.error, 'homes.person.changed')
-      : undefined;
-  const roleFailure =
-    update.isError && change?.role !== undefined
-      ? refusal(update.error, 'homes.person.role.changed')
-      : undefined;
+  // Each failure shows by what failed: the name, or removing.
+  const nameFailure = update.isError ? refusal(update.error, 'homes.person.changed') : undefined;
   const removeFailure = remove.isError ? refusal(remove.error) : undefined;
-  // An admin made a member: the invitations they made are revoked, which the page says.
-  const demoted = update.isSuccess && demotes(update.variables.member, update.variables.changes);
 
   return (
     <Screen scroll style={styles.page}>
@@ -251,36 +223,13 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
           label={text('homes.person.save')}
           onPress={save}
           busy={renaming}
-          disabled={offline || choosing !== undefined}
+          disabled={offline}
         />
       )}
       {nameFailure !== undefined && (
         <Notice role="alert" ink="danger">
           {nameFailure}
         </Notice>
-      )}
-      {maySetRole(home.role, member) && (
-        <View style={styles.role}>
-          <ChoiceList
-            testID="person-role"
-            label={text('homes.person.role')}
-            options={roles}
-            value={choosing ?? role}
-            onChange={choose}
-            busy={choosing !== undefined}
-            disabled={offline || renaming || remove.isPending}
-          />
-          {roleFailure !== undefined && (
-            <Notice role="alert" ink="danger">
-              {roleFailure}
-            </Notice>
-          )}
-          {demoted && (
-            <Notice role="status" ink="textMuted">
-              {text('homes.person.role.revoked', { name: member.display_name })}
-            </Notice>
-          )}
-        </View>
       )}
       {removeFailure !== undefined && (
         <Notice role="alert" ink="danger">
@@ -312,5 +261,4 @@ function PersonView({ home, member }: { home: App.Home; member: App.Member }) {
 const styles = StyleSheet.create({
   page: { gap: SPACE.xl },
   heading: { gap: SPACE.sm },
-  role: { gap: SPACE.sm },
 });

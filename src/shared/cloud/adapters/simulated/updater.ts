@@ -110,7 +110,8 @@ export class SimulatedUpdater implements DeviceSession {
   charging = true;
   /** The error that its next install fails with, at its install step, if any. */
   failNext: string | undefined;
-  /** Its Drop In setting, off until the owner turns it on in the app (the cloud link 3.15). */
+  /** Its Drop In setting, off until a person of the home turns it on in the app (the cloud
+   *  link 3.15). */
   dropIn = false;
   /** Whether its owner allows its `privacy` class, which a Drop In needs too. */
   privacy = true;

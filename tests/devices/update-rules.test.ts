@@ -50,25 +50,25 @@ test.each([
 });
 
 test('nothing is offered while an update is required, even to a device that takes requests', () => {
-  expect(offers(bi({ required: true, available: '0.8.0', install: WAITING }), true)).toEqual({
+  expect(offers(bi({ required: true, available: '0.8.0', install: WAITING }))).toEqual({
     configure: false,
   });
 });
 
 test('an install under way offers no other', () => {
   const install = { version: '0.8.0', state: 'downloading' };
-  expect(offers(bi({ available: '0.9.0', install }), true).install).toBeUndefined();
+  expect(offers(bi({ available: '0.9.0', install })).install).toBeUndefined();
 });
 
 test('an install that waits is not offered again, but another version is', () => {
-  expect(offers(bi({ available: '0.8.0', install: WAITING }), true).install).toBeUndefined();
-  expect(offers(bi({ available: '0.9.0', install: WAITING }), true).install).toBe('0.9.0');
+  expect(offers(bi({ available: '0.8.0', install: WAITING })).install).toBeUndefined();
+  expect(offers(bi({ available: '0.9.0', install: WAITING })).install).toBe('0.9.0');
 });
 
 test('only the requests that the device names are offered', () => {
   const update = { available: '0.9.0', install: WAITING };
-  expect(offers(bi(update), true)).toEqual({ install: '0.9.0', cancel: '0.8.0', configure: true });
-  expect(offers(bi({ ...update, actions: ['configure'] }), true)).toEqual({ configure: true });
+  expect(offers(bi(update))).toEqual({ install: '0.9.0', cancel: '0.8.0', configure: true });
+  expect(offers(bi({ ...update, actions: ['configure'] }))).toEqual({ configure: true });
 });
 
 test.each([

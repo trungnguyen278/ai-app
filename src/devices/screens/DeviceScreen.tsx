@@ -2,7 +2,7 @@
 import { useEffect, useReducer, useState, type Dispatch } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
-import { HOMES_READ, mayManage, OneHome } from '@/src/homes';
+import { HOMES_READ, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
@@ -50,8 +50,8 @@ import { RequiredUpdate, Updates } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
- * online, an update that the cloud requires, what it is, its Drop In, its updates, and, for the
- * owner and admins, renaming it and removing it from the home. Two devices may share a name:
+ * online, an update that the cloud requires, what it is, its Drop In, its updates, and renaming
+ * it and removing it from the home, for everyone in it (the app API 1.18). Two devices may share a name:
  * their pages tell them apart. While the device updates, or must, the page reads it again every
  * `update_poll` seconds, to follow its install, and so for a while after a request whose outcome
  * may come later (the app API 1.13, Updating a device).
@@ -174,13 +174,12 @@ function DeviceView({
 }) {
   const text = useText();
   const nameOf = useDeviceNames();
-  const manages = mayManage(home.role);
   const name = nameOf(device);
   return (
     <Screen scroll style={styles.page}>
       <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
       <View style={styles.heading}>
-        {manages && isRenamable(device) ? (
+        {isRenamable(device) ? (
           <NameField homeId={home.id} device={device} name={name} />
         ) : (
           <Text variant="title">{name}</Text>
@@ -191,13 +190,13 @@ function DeviceView({
       <About device={device} />
       <DropIn home={home} device={device} name={name} onLater={onLater} />
       <Updates home={home} device={device} name={name} checking={checking} onLater={onLater} />
-      {manages && <Remove home={home} device={device} name={name} />}
+      <Remove home={home} device={device} name={name} />
     </Screen>
   );
 }
 
 /**
- * The device's name, which the owner and admins change: sent with the ETag the page read, so
+ * The device's name, which the owner and the members change: sent with the ETag the page read, so
  * that a name changed meanwhile, by someone else, is refused, and the field keeps what the
  * person typed, to save again over the name now read, if they still want it.
  */

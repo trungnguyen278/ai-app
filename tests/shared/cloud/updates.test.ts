@@ -227,22 +227,19 @@ describe('the update requests', () => {
     expect(gone.body.type).toBe('about:blank');
   });
 
-  test('check the person, the body, the role and the device, in that order, before the device', async () => {
+  test('check the person, the body and the device, in that order, before the device', async () => {
     const sim = await withRobot();
     sim.hello();
     const asked = (token?: string, json: unknown = { version: '0.8.0' }, path = sim.path) =>
       sim.send('POST', `${path}:installUpdate`, { token, json });
     expect((await asked(undefined, {})).status).toBe(401);
-    // The body, before the home and the role.
+    // The body, before the home.
     const invalid = await asked(
       sim.minh.access,
       { version: 8 },
       `/app/v1/homes/${ID}/devices/${ID}`,
     );
     expect(invalid.status).toBe(400);
-    expect((await asked(sim.minh.access, { version: '0.8.0' })).body.type).toBe(
-      '/app/v1/problems/role_required',
-    );
     const elsewhere = `/app/v1/homes/${sim.home}/devices/4a4ce4bd-2853-43d8-98dc-000000000000`;
     expect((await asked(sim.linh.access, undefined, elsewhere)).status).toBe(404);
     // A configuration that changes nothing is no request.

@@ -4,7 +4,7 @@ import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { useCloud } from '@/src/account';
 import { useKindNames } from '@/src/devices';
-import { HOMES_READ, mayManage, OneHome } from '@/src/homes';
+import { HOMES_READ, OneHome } from '@/src/homes';
 import { cryptoRandom } from '@/src/shared/bytes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
@@ -22,26 +22,12 @@ import { Hidden, Networks, Password } from './networks';
 import { useRadio } from './RadioProvider';
 
 /**
- * Adding a device to a home, for its owner and admins (ADR-0013 of ai-platform): a short
+ * Adding a device to a home, for its owner and members (ADR-0013 of ai-platform): a short
  * explanation, Bluetooth, the device's code, its Wi-Fi network, its name, and then the device,
  * once it is online. Leaving the screen ends the session, and the device stays in set-up.
  */
 export function SetupScreen({ homeId }: { homeId: string }) {
-  const text = useText();
-  return (
-    <OneHome homeId={homeId}>
-      {(home) =>
-        mayManage(home.role) ? (
-          <Setup home={home} />
-        ) : (
-          <Screen style={styles.page}>
-            <Outdated reads={[HOMES_READ]} />
-            <Text ink="textMuted">{text('setup.not_allowed')}</Text>
-          </Screen>
-        )
-      }
-    </OneHome>
-  );
+  return <OneHome homeId={homeId}>{(home) => <Setup home={home} />}</OneHome>;
 }
 
 function Setup({ home }: { home: App.Home }) {

@@ -32,7 +32,7 @@ export const MAX_IDENTITIES = 16;
 export type Provider = 'google' | 'apple' | 'development';
 
 /** Roles in a home (the app API, What each role may do). */
-export type Role = 'owner' | 'admin' | 'member';
+export type Role = 'owner' | 'member';
 
 export interface Identity {
   id: string;

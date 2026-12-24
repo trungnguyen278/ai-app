@@ -4,7 +4,7 @@
 // their order, a device that answers too late or with an error, and the device's own settings.
 import type { DeviceHello, DropInAnswer } from '@/src/shared/cloud';
 
-import { SETTINGS, type Body } from './simulated';
+import { SETTINGS } from './simulated';
 import { UPDATING, withRobot } from './updating';
 
 /** The hello of a robot that takes Drop Ins, its setting off, whose owner allows `privacy`. */
@@ -22,18 +22,6 @@ async function withDropIn(sleep?: (seconds: number, signal?: AbortSignal) => Pro
   return {
     ...sim,
     configure: (on: boolean, token = sim.linh.access) => sim.ask('configureDropIn', { on }, token),
-    /** Minh, a member until now, is made an admin. */
-    promote: async () => {
-      const members = await sim.send('GET', `/app/v1/homes/${sim.home}/members`, {
-        token: sim.linh.access,
-      });
-      const minh = (members.body.members as Body[]).find((member) => member.role === 'member');
-      const changed = await sim.send('PATCH', `/app/v1/homes/${sim.home}/members/${minh?.id}`, {
-        token: sim.linh.access,
-        json: { role: 'admin' },
-      });
-      expect(changed.status).toBe(200);
-    },
   };
 }
 
@@ -108,27 +96,18 @@ describe(':configureDropIn', () => {
     expect(sim.session.dropIns).toEqual([true, false, false]);
   });
 
-  test('turns it on for the owner alone, and off for the owner or an admin', async () => {
+  // Since the app API 1.18, as the owner (ai-platform ADR-0028).
+  test('turns it on and off for a member', async () => {
     const sim = await withDropIn();
-    const refused = async (on: boolean) => {
-      const answer = await sim.configure(on, sim.minh.access);
-      expect([answer.status, answer.body.type]).toEqual([403, '/app/v1/problems/role_required']);
-    };
-    await refused(true);
-    await refused(false);
-    await sim.promote();
-    await refused(true);
+    expect((await sim.configure(true, sim.minh.access)).status).toBe(200);
     expect((await sim.configure(false, sim.minh.access)).status).toBe(200);
-    // Each refusal asked the device nothing.
-    expect(sim.session.dropIns).toEqual([false]);
+    expect(sim.session.dropIns).toEqual([true, false]);
   });
 
-  test('answers the first problem that holds: the roles, drop_in_unavailable, then device_not_connected', async () => {
+  test('answers the first problem that holds: drop_in_unavailable, then device_not_connected', async () => {
     const sim = await withDropIn();
     sim.cloud.disconnectDevice(sim.robot.key);
     sim.cloud.allowDropIn(false);
-    const member = await sim.configure(true, sim.minh.access);
-    expect(member.body.type).toBe('/app/v1/problems/role_required');
     const off = await sim.configure(true);
     expect([off.status, off.body.type]).toEqual([409, '/app/v1/problems/drop_in_unavailable']);
     expect(off.body.title).toBe('Drop in unavailable');

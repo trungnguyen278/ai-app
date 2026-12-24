@@ -2,7 +2,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { mayAllowDropIn, mayManage } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused, type ProblemCode } from '@/src/shared/cloud';
 import { haptic, Notice, SPACE, Switch, Text } from '@/src/shared/design';
@@ -18,11 +17,10 @@ type Translate = ReturnType<typeof useText>;
 /**
  * The device's Drop In, among the device's settings, as Alexa's app keeps a device's Drop In in
  * its settings, which a device that takes none does not show (ai-app ADR-0010): its setting,
- * which the owner turns on, right after the phone's own lock, and the owner or an admin turns
- * off (the app API 1.17, Dropping in: Its setting), and whether the device allows its `privacy`
- * class, without which no one drops in, even with the setting on. Others see the same, with no
- * control. The cloud relays a change to the device at once: it is changed while the device is
- * online.
+ * which the owner and the members turn on, right after the phone's own lock, and off (the app
+ * API 1.18, Dropping in: Its setting), and whether the device allows its `privacy`
+ * class, without which no one drops in, even with the setting on. The cloud relays a change to
+ * the device at once: it is changed while the device is online.
  */
 export function DropIn({
   home,
@@ -43,9 +41,6 @@ export function DropIn({
   const { drop_in: dropIn } = device;
   // A refusal that took the setting away, such as the service's switch turned off, still says so.
   if (dropIn === undefined && !request.isError) return null;
-  const manages = mayManage(home.role);
-  const allows = mayAllowDropIn(home.role);
-  const changes = dropIn?.on === true ? manages : allows;
   const pending = request.isPending ? request.variables : undefined;
 
   async function change(on: boolean) {
@@ -79,7 +74,7 @@ export function DropIn({
           onChange={(on) => {
             void change(on);
           }}
-          disabled={offline || locking || !device.connected || !changes}
+          disabled={offline || locking || !device.connected}
           busy={pending !== undefined}
         />
       )}
@@ -93,18 +88,10 @@ export function DropIn({
           {refusal(text, request.error, name)}
         </Notice>
       )}
-      {dropIn?.on === false && manages && !allows ? (
+      {dropIn !== undefined && !device.connected && (
         <Text variant="caption" ink="textMuted">
-          {text('devices.drop_in.owner_only')}
+          {text('devices.drop_in.offline')}
         </Text>
-      ) : (
-        dropIn !== undefined &&
-        changes &&
-        !device.connected && (
-          <Text variant="caption" ink="textMuted">
-            {text('devices.drop_in.offline')}
-          </Text>
-        )
       )}
     </View>
   );

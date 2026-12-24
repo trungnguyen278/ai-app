@@ -6,7 +6,13 @@ import { useState, type ReactNode } from 'react';
 
 import { AccountProvider, MemorySecrets, useSession } from '@/src/account';
 import { refreshTokenName } from '@/src/account/services/session';
-import { CloudClient, SignInClient, SimulatedCloud, type Transport } from '@/src/shared/cloud';
+import {
+  CloudClient,
+  SignInClient,
+  SimulatedCloud,
+  type FreshSignIn,
+  type Transport,
+} from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Text } from '@/src/shared/design';
 import { newQueryClient, OfflineStrip } from '@/src/shared/queries';
@@ -36,6 +42,17 @@ export async function signedIn(name = 'Linh', cloud = simulatedCloud()) {
     renew: async () => null,
   });
   return { cloud, secrets, api };
+}
+
+/**
+ * A fresh sign-in of the person `signedIn` signed in as `name` on `cloud`, for what a phone left
+ * unlocked must not be enough for, such as handing a home over or deleting it.
+ */
+export async function freshSignIn(name: string, cloud: SimulatedCloud): Promise<FreshSignIn> {
+  const client = new SignInClient(cloud, runtimeSettings().cloud);
+  const { nonce } = await client.nonce();
+  const email = `${name.toLowerCase()}@example.com`;
+  return { idToken: await client.developmentIdToken({ nonce, display_name: name, email }) };
 }
 
 /**

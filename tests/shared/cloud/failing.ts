@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // A way to the cloud that cannot serve some reads while told so, and counts them: for a screen
-// whose reads fail once it has shown what an earlier read gave.
+// whose reads fail once it has shown what an earlier read gave. And one that refuses some
+// requests for the person's role.
 import type { QueryClient } from '@tanstack/react-query';
 import { act } from '@testing-library/react-native';
 
 import type { CloudRequest, CloudResponse, Transport } from '@/src/shared/cloud';
+import { typed } from '@/src/shared/cloud/adapters/simulated/wire';
 import { newQueryClient } from '@/src/shared/queries';
 
 /** The cloud's answer when it cannot serve. */
@@ -15,6 +17,26 @@ export const CANNOT_SERVE = 'The cloud cannot serve just now. Try again later.';
 
 /** What a screen says above what it shows when a read in the background failed. */
 export const OUTDATED = 'This page may be out of date.';
+
+/** What a screen says of a request that the person's role does not allow. */
+export const ROLE_REFUSED = 'Your role in this home does not allow this.';
+
+/**
+ * `cloud`, which refuses the requests that `refused` picks with `403` `role_required`, as a cloud
+ * of the app API 1.17 refused a member's requests of a device, which 1.18 allows: the app keeps
+ * what it says of one.
+ */
+export function roleRequired(
+  cloud: Transport,
+  refused: (request: CloudRequest) => boolean,
+): Transport {
+  return {
+    send: async (request) =>
+      refused(request)
+        ? typed('role_required', 'this role may not do this').response
+        : cloud.send(request),
+  };
+}
 
 /** The reads a test fails, by the path they read. */
 export const READS = {

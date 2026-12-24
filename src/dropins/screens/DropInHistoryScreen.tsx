@@ -2,7 +2,7 @@
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { devicesOf, useDevices, useDeviceNames, useKindNames } from '@/src/devices';
-import { HOMES_READ, mayDeleteDropIn, mayManage, OneHome } from '@/src/homes';
+import { HOMES_READ, mayOverseeDropIns, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import {
@@ -47,7 +47,7 @@ function History({ home }: { home: App.Home }) {
 
 /**
  * The home's records, the newest first, a page at a time: who dropped in on which device, and
- * when. The owner and the admins see everyone's, and a member their own. The owner deletes one,
+ * when. The owner sees everyone's, and a member their own. The owner deletes one,
  * confirmed first in the phone's own dialog; no one else may, since the records protect the
  * people at the device (the app API 1.17, The records).
  */
@@ -59,7 +59,7 @@ function Records({ home }: { home: App.Home }) {
   const all = records.data?.pages.flatMap((page) => page.drop_ins) ?? [];
   return (
     <View style={styles.section}>
-      {!mayManage(home.role) && (
+      {!mayOverseeDropIns(home.role) && (
         <Text variant="caption" ink="textMuted">
           {text('dropins.records.own')}
         </Text>
@@ -157,7 +157,7 @@ function Record({
           which,
         )}
       </Text>
-      {mayDeleteDropIn(home.role) && (
+      {mayOverseeDropIns(home.role) && (
         <Button
           variant="danger"
           label={text('dropins.record.delete')}

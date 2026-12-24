@@ -2,7 +2,7 @@
 // Adding a device, as the flow runs it (ADR-0013 of ai-platform; set-up 2.2, How the app runs it):
 // with simulated devices in set-up, over the simulated radio, and the simulated cloud.
 import { base64url, cryptoRandom } from '@/src/shared/bytes';
-import { Refused, Unavailable, type CloudClient } from '@/src/shared/cloud';
+import { PROBLEM_TYPES, Refused, Unavailable, type CloudClient } from '@/src/shared/cloud';
 import { ProtocolError } from '@/src/shared/protocols';
 import { greet, NoRadio, type Link, type Radio, type SimulatedDevice } from '@/src/setup';
 
@@ -701,7 +701,8 @@ describe('a device in a home', () => {
     expect(flow.current()).toMatchObject({ step: 'failed', failure: 'full', retry: false });
   });
 
-  test("a member's role does not add devices", async () => {
+  // Since the app API 1.18 the members add devices, as the owner (ai-platform ADR-0028).
+  test('a member adds a device, as the owner', async () => {
     const { devices, start, cloud, api, home } = await world({
       devices: [{ joined: 'Quán cà phê' }],
     });
@@ -710,6 +711,17 @@ describe('a device in a home', () => {
     const { home: joined } = await minh.api.acceptInvitation(code);
     expect(joined.role).toBe('member');
     const { flow } = start({ api: minh.api, home: joined });
+    await scan(flow, devices[0]);
+    expect(flow.current()).toMatchObject({ step: 'added' });
+  });
+
+  test('refused for the role, as a cloud of 1.17 refused a member: not allowed, with no retry', async () => {
+    const { devices, start, api } = await world({ devices: [{ joined: 'Quán cà phê' }] });
+    const refusing = Object.create(api) as CloudClient;
+    refusing.createDeviceChallenge = async () => {
+      throw new Refused('createDeviceChallenge', 403, `${PROBLEM_TYPES}role_required`);
+    };
+    const { flow } = start({ api: refusing });
     await scan(flow, devices[0]);
     expect(flow.current()).toMatchObject({ step: 'failed', failure: 'not_allowed', retry: false });
   });

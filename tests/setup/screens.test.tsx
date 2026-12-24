@@ -483,34 +483,14 @@ describe('adding a device', () => {
   });
 });
 
-describe('who may add devices', () => {
-  test("a member is told it is the owner's and the admins'", async () => {
-    const made = await world();
-    const minh = await signedIn('Minh', made.cloud);
-    const { code } = await made.api.createInvitation(made.home.id);
-    await minh.api.acceptInvitation(code);
-    await open(made, minh.secrets);
-    expect(
-      await screen.findByText("Only the home's owner and its admins can add devices."),
-    ).toBeOnTheScreen();
-    expect(screen.queryByRole('button', CONTINUE)).toBeNull();
-  });
-
-  test('a member, on a read of the homes that fails: told so, under the notice', async () => {
-    const made = await world();
-    const minh = await signedIn('Minh', made.cloud);
-    const { code } = await made.api.createInvitation(made.home.id);
-    await minh.api.acceptInvitation(code);
-    const cloud = failing(made.cloud);
-    const queries = untried();
-    await open(made, minh.secrets, cloud.transport, queries);
-    cloud.down.add('homes');
-    await readAgain(queries);
-    expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
-    expect(
-      screen.getByText("Only the home's owner and its admins can add devices."),
-    ).toBeOnTheScreen();
-  });
+// Since the app API 1.18 the members add devices, as the owner (ai-platform ADR-0028).
+test('a member adds a device, as the owner', async () => {
+  const made = await world();
+  const minh = await signedIn('Minh', made.cloud);
+  const { code } = await made.api.createInvitation(made.home.id);
+  await minh.api.acceptInvitation(code);
+  await open(made, minh.secrets);
+  expect(await screen.findByRole('button', CONTINUE)).toBeOnTheScreen();
 });
 
 describe('Bluetooth', () => {

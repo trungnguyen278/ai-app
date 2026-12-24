@@ -16,7 +16,7 @@ import { OneHome } from './OneHome';
 
 /**
  * A profile: a person in the home who never signs in, as Home Assistant's people without a
- * login (ai-platform ADR-0009, decision 4). The owner or an admin gives their name.
+ * login (ai-platform ADR-0009, decision 4). The owner gives their name.
  */
 export function AddProfileScreen({ homeId }: { homeId: string }) {
   return <OneHome homeId={homeId}>{(home) => <AddProfile home={home} />}</OneHome>;

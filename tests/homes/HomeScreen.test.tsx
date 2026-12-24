@@ -16,7 +16,7 @@ import { HOMES } from '@/src/homes/domain/keys';
 import { runtimeSettings } from '@/src/shared/config';
 import { newQueryClient } from '@/src/shared/queries';
 
-import { Account, signedIn } from '../account/render';
+import { Account, freshSignIn, signedIn } from '../account/render';
 import { goOffline, goOnline, renderScreen } from '../render';
 import { CANNOT_SERVE, failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
 
@@ -98,6 +98,27 @@ test('with more than one home, the main screen leads to the others', async () =>
   );
   expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Your other homes' })).toBeOnTheScreen();
+});
+
+// Since the app API 1.18 the owner alone invites, adds profiles and sees the invitations
+// (ai-platform ADR-0028).
+test('a member sees the people, but neither invites, adds a profile, nor sees the invitations', async () => {
+  const linh = await signedIn('Linh');
+  const minh = await signedIn('Minh', linh.cloud);
+  const home = await linh.api.createHome(HOME);
+  await minh.api.acceptInvitation((await linh.api.createInvitation(home.id)).code);
+  await linh.api.createInvitation(home.id);
+  await renderScreen(
+    <Account transport={linh.cloud} secrets={minh.secrets}>
+      <HomeScreen homeId={home.id} />
+    </Account>,
+  );
+  expect(await screen.findByRole('header', { name: 'Nhà Linh' })).toBeOnTheScreen();
+  // Linh, the owner, among the people.
+  expect(await screen.findByText('Owner')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Invite someone' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add a profile' })).toBeNull();
+  expect(screen.queryByText('Invitations not yet used')).toBeNull();
 });
 
 describe('a new home', () => {
@@ -256,20 +277,24 @@ describe('a read that fails', () => {
     expect(screen.queryByRole('header', { name: 'Nhà Linh' })).toBeNull();
   });
 
-  test('of the invitations of a home left: none of its failure on the home shown instead', async () => {
+  test('of the invitations of a home gone: none of its failure on the home shown instead', async () => {
     const at = await linhsHome();
     const an = await signedIn('An', at.cloud);
     const ans = await an.api.createHome({ ...HOME, name: 'Nhà An' });
-    await an.api.createInvitation(ans.id);
     await at.api.acceptInvitation((await an.api.createInvitation(ans.id)).code);
-    const linh = (await an.api.members(ans.id)).members.find((each) => !each.current)!;
-    await an.api.updateMember(ans.id, linh.id, { role: 'admin' }, linh.etag);
+    // An hands his home over to Linh, who sees its invitations as its owner, and leaves it.
+    const { members } = await an.api.members(ans.id);
+    const linh = members.find((each) => !each.current)!;
+    const own = members.find((each) => each.current)!;
+    await an.api.transferHome(ans.id, linh.id, await freshSignIn('An', at.cloud));
+    await an.api.removeMember(ans.id, own.id);
     at.down.add('invitations');
     const queries = await look(at, <HomeScreen homeId={ans.id} />);
     expect(await screen.findByRole('header', { name: 'Nhà An' })).toBeOnTheScreen();
     expect(await screen.findByText(CANNOT_SERVE)).toBeOnTheScreen();
-    // An removes Linh, and the screen shows her own home, whose invitations are being read.
-    await an.api.removeMember(ans.id, linh.id);
+    // Linh deletes it from another phone, and the screen shows her own home, whose invitations
+    // are being read.
+    await at.api.deleteHome(ans.id, await freshSignIn('Linh', at.cloud));
     at.down.clear();
     at.held.add('invitations');
     // Read again without waiting for the reads, which wait for the test.

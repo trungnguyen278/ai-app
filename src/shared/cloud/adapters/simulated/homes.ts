@@ -101,7 +101,7 @@ export function changeHome(context: Context, request: Incoming, [id]: string[]):
   const homeId = itemId(id);
   if (changes.time_zone !== undefined) checkTimeZone(changes.time_zone);
   const view = inHome(context, homeId, principal);
-  checkMayManage(view.member);
+  checkOwner(view.member);
   checkEtag(request, changes.etag, etag(view.home.version), 'the home');
   const { home } = view;
   home.name = trimmedIfGiven(changes.name) ?? home.name;
@@ -123,11 +123,17 @@ export function transferHome(context: Context, request: Incoming, [id]: string[]
   if (target.id === view.member.id || target.accountId === undefined) {
     throw problem(409, 'the home goes to another person in it with an account');
   }
-  view.member.role = 'admin';
+  view.member.role = 'member';
   view.member.version += 1;
   target.role = 'owner';
   target.version += 1;
   view.home.version += 1;
+  // Only the old owner made the open invitations, which go with their role (the app API 1.18).
+  for (const [invitationId, invitation] of context.state.invitations) {
+    if (invitation.homeId === homeId && invitation.usedBy === undefined) {
+      context.state.invitations.delete(invitationId);
+    }
+  }
   return json(homeAnswer(view));
 }
 
@@ -180,7 +186,7 @@ export function addProfile(context: Context, request: Incoming, [id]: string[]):
   const first = firstAnswer(context, principal, key);
   const view = inHome(context, homeId, principal);
   if (first !== undefined) return first;
-  checkMayManage(view.member);
+  checkOwner(view.member);
   checkMembersOf(context, homeId);
   const profile: Member = {
     id: context.ids.next(),
@@ -201,27 +207,18 @@ export function changeMember(context: Context, request: Incoming, ids: string[])
   const view = inHome(context, homeId, principal);
   const target = memberIn(context, homeId, memberId);
   const renamesAnother = changes.display_name !== undefined && target.id !== view.member.id;
-  if (renamesAnother && !mayChange(view.member, target)) {
+  if (renamesAnother && !mayChange(view.member)) {
     throw typed('role_required', 'this role may not rename that person');
   }
-  if (changes.role !== undefined) {
-    checkOwner(view.member);
-    if (target.accountId === undefined || target.role === 'owner') {
-      throw problem(409, 'a profile has no role, and only handing the home over makes an owner');
-    }
-  }
   checkEtag(request, changes.etag, etag(target.version), 'the person');
-  const demoted = target.role === 'admin' && changes.role === 'member';
-  target.displayName = trimmedIfGiven(changes.display_name) ?? target.displayName;
-  target.role = (changes.role as Member['role']) ?? target.role;
-  target.version += 1;
-  if (demoted) {
-    for (const [invitationId, invitation] of context.state.invitations) {
-      if (invitation.invitedBy === target.id && invitation.usedBy === undefined) {
-        context.state.invitations.delete(invitationId);
-      }
-    }
+  if (changes.display_name === undefined) {
+    // Only fields that it does not know, such as a 1.17 app's `role`: the person as they were,
+    // with the same etag, which changes only with what people may change (the app API 1.18,
+    // Requests and The people in a home), as ai-cloud's `update_member` answers.
+    return json(memberAnswer(target, principal));
   }
+  target.displayName = trimmed(changes.display_name);
+  target.version += 1;
   return json(memberAnswer(target, principal));
 }
 
@@ -234,7 +231,7 @@ export function removeMember(context: Context, request: Incoming, ids: string[])
     if (target.role === 'owner') {
       throw typed('owner_cannot_leave', 'hand the home over, or delete it');
     }
-  } else if (!mayChange(view.member, target)) {
+  } else if (!mayChange(view.member)) {
     throw typed('role_required', 'this role may not remove that person');
   }
   context.state.deleteMember(target.id);
@@ -263,7 +260,7 @@ export function createInvitation(
   const principal = authenticate(context, request);
   const homeId = itemId(id);
   const view = inHome(context, homeId, principal);
-  checkMayManage(view.member);
+  checkOwner(view.member);
   for (const [invitationId, invitation] of context.state.invitations) {
     if (invitation.homeId === homeId && invitation.expireTime <= context.now) {
       context.state.invitations.delete(invitationId);
@@ -296,7 +293,7 @@ export function listInvitations(
   const principal = authenticate(context, request);
   const { size, after } = pageRequest(request);
   const homeId = itemId(id);
-  checkMayManage(inHome(context, homeId, principal).member);
+  checkOwner(inHome(context, homeId, principal).member);
   const shown = page(openInvitations(context, homeId), size, after);
   return json({
     invitations: shown.items.map(invitationAnswer),
@@ -311,7 +308,7 @@ export function revokeInvitation(
 ): CloudResponse {
   const principal = authenticate(context, request);
   const [homeId, invitationId] = ids.map(itemId);
-  checkMayManage(inHome(context, homeId, principal).member);
+  checkOwner(inHome(context, homeId, principal).member);
   if (!openInvitations(context, homeId).some((invitation) => invitation.id === invitationId)) {
     throw problem(404, 'no such open invitation in the home');
   }
@@ -465,25 +462,16 @@ function memberIn(context: Context, homeId: string, memberId: string): Member {
   return member;
 }
 
-/** Whether `member` may change the home, invite people, add profiles and devices, and rename
- *  and remove devices. */
-export function checkMayManage(member: Member): void {
-  if (member.role !== 'owner' && member.role !== 'admin') {
-    throw typed('role_required', 'the owner or an admin may do this');
-  }
-}
-
 export function checkOwner(member: Member): void {
   if (member.role !== 'owner') {
     throw typed('role_required', 'only the owner may do this');
   }
 }
 
-/** Whether `actor` may rename or remove `target`, who is someone else: the owner anyone, and an
- *  admin members and profiles. */
-function mayChange(actor: Member, target: Member): boolean {
-  if (actor.role === 'owner') return true;
-  return actor.role === 'admin' && (target.role === 'member' || target.role === undefined);
+/** Whether `actor` may rename or remove someone else: the owner alone, since the app API 1.18
+ *  (ai-platform ADR-0028). */
+function mayChange(actor: Member): boolean {
+  return actor.role === 'owner';
 }
 
 function hasOtherAccounts(context: Context, homeId: string, memberId: string): boolean {

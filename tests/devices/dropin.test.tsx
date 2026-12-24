@@ -18,6 +18,7 @@ import { runtimeSettings } from '@/src/shared/config';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
 import { goOffline, goOnline, renderScreen } from '../render';
+import { ROLE_REFUSED, roleRequired } from '../shared/cloud/failing';
 import { Robot } from '../shared/cloud/robot';
 import { Session, UPDATING } from '../shared/cloud/updating';
 
@@ -34,7 +35,6 @@ const DONE_ON = { ...SETTING, checked: true, busy: false };
 const DONE_OFF = { ...SETTING, checked: false, busy: false };
 const NOT_ALLOWED =
   'Bi does not allow what touches privacy, such as hearing the room it is in, so no one can drop in yet.';
-const OWNER_ONLY = 'Only the owner of the home can turn Drop In on.';
 const OFFLINE = 'Its Drop In can be changed while it is online.';
 const TIMEOUT = 'Bi did not answer in time. The page shows what it reports now.';
 const LOST = 'The answer from Bi did not come through. The page shows what it reports now.';
@@ -80,14 +80,6 @@ async function look(bi: Bi, who: 'linh' | 'minh' = 'linh', transport?: Transport
   await screen.findByRole('header', { name: 'About this device' });
 }
 
-/** Linh makes Minh an admin of her home, or a member again. */
-async function makeMinh(bi: Bi, role: 'admin' | 'member') {
-  const { members } = await bi.linh.api.members(bi.home.id);
-  const minh = members.find((member) => member.display_name === 'Minh');
-  if (minh === undefined) throw new Error('Minh is not in the home');
-  await bi.linh.api.updateMember(bi.home.id, minh.id, { role }, minh.etag);
-}
-
 /** Linh's way to the cloud, on which her changes of the setting get `instead`. */
 function answering(bi: Bi, instead: CloudResponse | 'none') {
   const reads = { count: 0 };
@@ -126,7 +118,6 @@ describe('the setting shows', () => {
     expect(screen.getByRole('switch', SETTING)).not.toBeChecked();
     expect(screen.getByRole('switch', SETTING)).toBeEnabled();
     expect(screen.queryByText(NOT_ALLOWED, UNMARKED)).toBeNull();
-    expect(screen.queryByText(OWNER_ONLY, UNMARKED)).toBeNull();
     expect(screen.queryByText(OFFLINE, UNMARKED)).toBeNull();
   });
 
@@ -211,40 +202,46 @@ describe('the owner', () => {
   });
 });
 
-describe('an admin', () => {
-  test('turns it off, and is told that only the owner turns it on', async () => {
+// Since the app API 1.18 the members turn Drop In on and off, as the owner (ai-platform ADR-0028).
+describe('a member', () => {
+  test('turns it off, with no lock asked', async () => {
     const bi = await withBi({ ...DROPPING, drop_in: { on: true } });
-    await makeMinh(bi, 'admin');
     await look(bi, 'minh');
-    expect(screen.queryByText(OWNER_ONLY, UNMARKED)).toBeNull();
+    expect(screen.getByRole('switch', SETTING)).toBeChecked();
     await fireEvent.press(screen.getByRole('switch', SETTING));
     expect(await screen.findByRole('switch', DONE_OFF)).toBeOnTheScreen();
-    expect(screen.getByRole('switch', SETTING)).toBeDisabled();
-    expect(screen.getByText(OWNER_ONLY, UNMARKED)).toBeOnTheScreen();
+    expect(screen.getByRole('switch', SETTING)).toBeEnabled();
     expect(bi.session.dropIns).toEqual([false]);
     expect(authenticate).not.toHaveBeenCalled();
   });
 
-  test('made a member meanwhile is refused, and told so', async () => {
-    const bi = await withBi({ ...DROPPING, drop_in: { on: true } });
-    await makeMinh(bi, 'admin');
+  test("turns it on right after the phone's own lock, as the owner does", async () => {
+    const bi = await withBi();
     await look(bi, 'minh');
-    await makeMinh(bi, 'member');
+    enrolled.mockResolvedValueOnce(SecurityLevel.BIOMETRIC_STRONG);
+    authenticate.mockResolvedValueOnce({ success: true });
     await fireEvent.press(screen.getByRole('switch', SETTING));
-    expect(
-      await screen.findByText('Your role in this home does not allow this.', UNMARKED),
-    ).toBeOnTheScreen();
+    expect(await screen.findByRole('switch', DONE_ON)).toBeOnTheScreen();
+    expect(authenticate).toHaveBeenCalledTimes(1);
+    expect(bi.session.dropIns).toEqual([true]);
+  });
+
+  test('refused for the role, by a cloud of 1.17, is told so', async () => {
+    const bi = await withBi({ ...DROPPING, drop_in: { on: true } });
+    const transport = roleRequired(bi.cloud, (request) =>
+      request.target.endsWith(':configureDropIn'),
+    );
+    await look(bi, 'minh', transport);
+    await fireEvent.press(screen.getByRole('switch', SETTING));
+    expect(await screen.findByText(ROLE_REFUSED, UNMARKED)).toBeOnTheScreen();
     expect(bi.session.dropIns).toEqual([]);
   });
-});
 
-test('a member sees the setting, with no control and nothing said of the owner', async () => {
-  const bi = await withBi({ ...DROPPING, drop_in: { on: true } });
-  await look(bi, 'minh');
-  expect(screen.getByRole('switch', SETTING)).toBeChecked();
-  expect(screen.getByRole('switch', SETTING)).toBeDisabled();
-  expect(screen.queryByText(OWNER_ONLY, UNMARKED)).toBeNull();
-  expect(screen.queryByText(OFFLINE, UNMARKED)).toBeNull();
+  test('of a device offline is told so, as the owner', async () => {
+    await look(await withBi(DROPPING, false), 'minh');
+    expect(screen.getByRole('switch', SETTING)).toBeDisabled();
+    expect(screen.getByText(OFFLINE, UNMARKED)).toBeOnTheScreen();
+  });
 });
 
 describe('the page says', () => {

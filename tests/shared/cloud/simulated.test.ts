@@ -339,7 +339,7 @@ test('the limits on homes, people and open invitations', async () => {
   expect((await profile('Ông bà')).body.type).toBe('/app/v1/problems/member_limit_reached');
 });
 
-test('an invitation expires, and goes with the person who made it, or their role', async () => {
+test('an invitation expires, and only the owner makes one', async () => {
   const { signIn, send, createHome, later } = setUp();
   const { body: home } = await createHome((await signIn('Linh')).access);
   const invite = async (token: string) =>
@@ -351,18 +351,67 @@ test('an invitation expires, and goes with the person who made it, or their role
   // Three days on, everyone signs in again.
   const linh = await signIn('Linh');
   const minh = await signIn('Minh');
-  const bao = await signIn('Bao');
   expect((await accept(minh.access, expiring)).body.type).toBe(
     '/app/v1/problems/invitation_invalid',
   );
-  const { body: joined } = await accept(minh.access, await invite(linh.access));
-  const memberPath = `/app/v1/homes/${home.id}/members/${joined.member_id}`;
-  await send('PATCH', memberPath, { token: linh.access, json: { role: 'admin' } });
-  const minhs = await invite(minh.access);
-  await send('PATCH', memberPath, { token: linh.access, json: { role: 'member' } });
-  expect((await accept(bao.access, minhs)).status).toBe(404);
+  expect((await accept(minh.access, await invite(linh.access))).status).toBe(201);
+  // A member invites no one, since the app API 1.18 (ai-platform ADR-0028).
+  const refused = await send('POST', `/app/v1/homes/${home.id}/invitations`, {
+    token: minh.access,
+  });
+  expect([refused.status, refused.body.type]).toEqual([403, '/app/v1/problems/role_required']);
   const list = await send('GET', `/app/v1/homes/${home.id}/invitations`, { token: linh.access });
   expect(list.body.invitations).toEqual([]);
+});
+
+test('a hand-over makes the old owner a member, and revokes the open invitations (the app API 1.18)', async () => {
+  const { signIn, send, createHome, fresh } = setUp();
+  const linh = await signIn('Linh');
+  const minh = await signIn('Minh');
+  const { body: home } = await createHome(linh.access);
+  const invitations = `/app/v1/homes/${home.id}/invitations`;
+  const { body: invited } = await send('POST', invitations, { token: linh.access });
+  const { body: joined } = await send('POST', '/app/v1/invitations:accept', {
+    token: minh.access,
+    json: { code: invited.code },
+  });
+  await send('POST', invitations, { token: linh.access });
+  expect((await send('GET', invitations, { token: linh.access })).body.invitations).toHaveLength(1);
+  const handed = await send('POST', `/app/v1/homes/${home.id}:transfer`, {
+    token: linh.access,
+    json: { to_member_id: joined.member_id, id_token: await fresh(linh.person) },
+  });
+  expect([handed.status, handed.body.role]).toEqual([200, 'member']);
+  expect((await send('GET', invitations, { token: minh.access })).body.invitations).toEqual([]);
+});
+
+test("a person's change with only a field that it does not know, as a 1.17 app's role, changes nothing (the app API 1.18)", async () => {
+  const { signIn, send, createHome } = setUp();
+  const linh = await signIn('Linh');
+  const minh = await signIn('Minh');
+  const { body: home } = await createHome(linh.access);
+  const { body: invited } = await send('POST', `/app/v1/homes/${home.id}/invitations`, {
+    token: linh.access,
+  });
+  const { body: joined } = await send('POST', '/app/v1/invitations:accept', {
+    token: minh.access,
+    json: { code: invited.code },
+  });
+  const path = `/app/v1/homes/${home.id}/members/${joined.member_id}`;
+  const change = (json: Record<string, unknown>) =>
+    send('PATCH', path, { token: linh.access, json });
+  const before = await change({ display_name: 'Minh' });
+  for (const json of [{ role: 'admin', etag: before.body.etag }, { role: 'admin' }]) {
+    const answer = await change(json);
+    // The person as they were, their etag the same.
+    expect([answer.status, answer.body]).toEqual([200, before.body]);
+  }
+  // The etag still the person's renames them; one no longer theirs is refused all the same, as
+  // ai-cloud checks it first.
+  const renamed = await change({ display_name: 'Minh Bo', etag: before.body.etag });
+  expect([renamed.status, renamed.body.display_name]).toEqual([200, 'Minh Bo']);
+  const stale = await change({ role: 'admin', etag: before.body.etag });
+  expect([stale.status, stale.body.type]).toEqual([409, '/app/v1/problems/etag_mismatch']);
 });
 
 test('a fresh sign-in must be recent, and one of the account’s identities', async () => {
