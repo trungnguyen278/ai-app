@@ -11,9 +11,11 @@ import * as accounts from './accounts';
 import type { Person, ProviderSignIn } from './accounts';
 import type { Context } from './context';
 import * as devices from './devices';
+import * as dropIns from './dropins';
 import * as homes from './homes';
 import {
   cryptoRandom,
+  NOT_ALLOWED,
   State,
   Uuids,
   type ChannelFile,
@@ -25,6 +27,7 @@ import {
   type UpdateReport,
 } from './model';
 import type { PublicJwk } from './registration';
+import type { Guest, Presence } from './rooms';
 import * as updates from './updates';
 import { Answered, Incoming, problem } from './wire';
 
@@ -82,6 +85,11 @@ const ROUTES: readonly (readonly [Method, RegExp, Handler])[] = [
     new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:configureDropIn$`),
     devices.configureDropIn,
   ],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/drop-ins$`), dropIns.startDropIn],
+  ['GET', new RegExp(`^/app/v1/homes/${ID}/drop-ins$`), dropIns.listDropIns],
+  ['GET', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}$`), dropIns.readDropIn],
+  ['DELETE', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}$`), dropIns.deleteDropIn],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}:end$`), dropIns.endDropIn],
 ];
 
 /** What the simulated cloud takes from its surroundings, which tests replace. */
@@ -171,6 +179,24 @@ export class SimulatedCloud implements Transport {
     devices.reportAllowedClasses(this.context(), key, classes);
   }
 
+  /** A simulated device ends a Drop In under way on it, with its own `conversation.end` (the
+   *  cloud link 3.15, Drop In: Its end). */
+  endConversation(key: PublicJwk, conversation: string, reason: string): void {
+    devices.endConversation(this.context(), key, conversation, reason);
+  }
+
+  /** The app joins a Drop In's room on the simulated media server at `url`, with the token that
+   *  the cloud gave it, as it joins a LiveKit room: undefined when the server or the token lets
+   *  it into none (the app API 1.17, Dropping in). */
+  joinRoom(url: string, token: string, guest: Guest): Presence | undefined {
+    return url === this.settings.media ? this.state.rooms.join(token, guest) : undefined;
+  }
+
+  /** How many are in a Drop In's room, as the media server counts them. */
+  guestsOf(dropInId: string): number {
+    return this.state.rooms.guestsOf(dropInId);
+  }
+
   /** A simulated device's control channel closes, as when the device stops. */
   disconnectDevice(key: PublicJwk): void {
     devices.disconnect(this.context(), key);
@@ -186,6 +212,8 @@ export class SimulatedCloud implements Transport {
    *  it starts off (the app API 1.17, Dropping in). */
   allowDropIn(on: boolean): void {
     this.state.dropInService = on;
+    // Turning it off ends each Drop In under way.
+    if (!on) this.state.endDropIns(() => true, NOT_ALLOWED);
   }
 
   /** A channel's publisher serves `file`, which the cloud reads (the update channels). */
@@ -245,6 +273,7 @@ export class SimulatedCloud implements Transport {
       ids: this.ids,
       sleep: this.sleep,
       now: this.clock(),
+      clock: this.clock,
     };
   }
 }

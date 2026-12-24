@@ -9,6 +9,8 @@ import {
   pageAfter,
   pageToken,
   type Account,
+  type Clock,
+  type FirstAnswer,
   type IdTokenClaims,
   type Random,
   type State,
@@ -50,6 +52,8 @@ export interface Context {
   readonly sleep: (seconds: number, signal?: AbortSignal) => Promise<void>;
   /** When the request is served, in milliseconds. */
   readonly now: number;
+  /** The time, for what happens after the request is served. */
+  readonly clock: Clock;
 }
 
 /** Who a request's access token speaks for: an account, in one of its sessions. */
@@ -232,17 +236,30 @@ export function firstAnswer(
   principal: Principal,
   key: Key,
 ): CloudResponse | undefined {
+  const first = keptAnswer(context, principal, key);
+  return first === undefined
+    ? undefined
+    : { ...first.response, headers: { ...first.response.headers } };
+}
+
+/** What the cloud kept of the first request with `key`, or undefined for a first request: 422
+ *  for a key that asked for something else. */
+export function keptAnswer(
+  context: Context,
+  principal: Principal,
+  key: Key,
+): FirstAnswer | undefined {
   const first = context.state.firstAnswers.get(`${principal.accountId}\n${key.key}`);
   const since = context.now - context.settings.idempotency_retention * 1000;
   if (first === undefined || first.createTime < since) return undefined;
   if (first.fingerprint !== key.fingerprint) {
     throw problem(422, 'this key was used for another request');
   }
-  return { ...first.response, headers: { ...first.response.headers } };
+  return first;
 }
 
-/** Keep `response` as the first answer to `key`, with the member it goes with and the device
- *  it shows, if any; and give it. */
+/** Keep `response` as the first answer to `key`, with the member it goes with, the device it
+ *  shows, if any, and the Drop In it started, if any; and give it. */
 export function keepFirstAnswer(
   context: Context,
   principal: Principal,
@@ -250,12 +267,14 @@ export function keepFirstAnswer(
   response: CloudResponse,
   memberId: string,
   deviceId?: string,
+  dropInId?: string,
 ): CloudResponse {
   context.state.firstAnswers.set(`${principal.accountId}\n${key.key}`, {
     fingerprint: key.fingerprint,
     response: { ...response, headers: { ...response.headers } },
     memberId,
     deviceId,
+    dropInId,
     createTime: context.now,
   });
   return response;

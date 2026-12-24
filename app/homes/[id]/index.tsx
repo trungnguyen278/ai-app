@@ -2,6 +2,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 
 import { HomeDevices } from '@/src/devices';
+import { HomeDropIn } from '@/src/dropins';
 import { HomeScreen } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 
@@ -12,7 +13,15 @@ export default function Home() {
   return (
     <>
       <Stack.Screen options={{ title: text('homes.title') }} />
-      <HomeScreen homeId={id} devices={(home) => <HomeDevices home={home} />} />
+      <HomeScreen
+        homeId={id}
+        devices={(home) => (
+          <>
+            <HomeDevices home={home} />
+            <HomeDropIn home={home} />
+          </>
+        )}
+      />
     </>
   );
 }

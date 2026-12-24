@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What the simulated cloud keeps, in memory, and what it makes up: the app API's accounts,
-// sessions, homes, invitations and devices (the app API, README), as ai-cloud keeps them.
+// sessions, homes, invitations, devices and Drop Ins (the app API, README), as ai-cloud keeps
+// them.
 import { base64url, cryptoRandom, fromBase64url, type Random } from '@/src/shared/bytes';
 import {
   holds,
@@ -13,6 +14,7 @@ import {
 } from '@/src/shared/names';
 
 import type { CloudResponse } from '../../transport';
+import { Rooms } from './rooms';
 
 export { cryptoRandom, type Random };
 
@@ -194,6 +196,55 @@ export interface DropInReport {
  *  `device.changed`, or an `error` with its code (the cloud link 3.15, Drop In). */
 export type DropInAnswer = { drop_in: DropInReport } | { error: string };
 
+/** A Drop In that the cloud opens on a device, with a `conversation.start` that carries
+ *  `drop_in` (the cloud link 3.15, Drop In): its conversation, and the person, by their
+ *  identity in its room and their name in the home. */
+export interface DropInStart {
+  conversation: string;
+  identity: string;
+  name: string;
+}
+
+/** A device's answer to a Drop In: it joined the room, or it refused, with its `error`'s code. */
+export type DropInJoin = { joined: true } | { error: string };
+
+/** Fixed by the cloud link 3.15 (Ending): why the cloud ends a Drop In once what allowed it
+ *  went, and why a person's hanging up ends one. */
+export const NOT_ALLOWED = 'not_allowed';
+export const USER = 'user';
+
+/** A Drop In that a device took: the home's record of it, which holds nothing heard or said, with
+ *  the device's name and the person's as they were (the app API 1.17, Dropping in: The records). */
+export interface DropInRecord {
+  id: string;
+  homeId: string;
+  deviceId: string;
+  /** Absent for a device that nobody has named. */
+  deviceName?: string;
+  memberId: string;
+  displayName: string;
+  startTime: number;
+  /** Absent, with `endReason`, while it is under way. */
+  endTime?: number;
+  /** A reason of the cloud link's `conversation.end`. */
+  endReason?: string;
+}
+
+/** A Drop In under way, or one whose device has not joined yet: what allowed it, and how it
+ *  ends. */
+export interface DropInCall {
+  id: string;
+  homeId: string;
+  deviceId: string;
+  memberId: string;
+  /** The session of the app that dropped in, whose end ends the Drop In. */
+  sessionId: string;
+  /** The cloud ends it, `reason` its `conversation.end`'s, which the device is sent. */
+  end(reason: string): void;
+  /** The device ended it, with its own `conversation.end`. */
+  ended(reason: string): void;
+}
+
 /** One of the update requests that the cloud relays to a device (the cloud link, Update
  *  requests). */
 export type UpdateRequest =
@@ -208,12 +259,15 @@ export type UpdateAnswer = { update: UpdateReport } | { error: string };
  * A device's side of its session on the cloud link, as far as the simulated cloud asks it
  * anything: an update request, which a device that does not update itself answers
  * `not_supported`, as one that lacks `answer` does; `drop_in.configure`, which one that takes
- * no Drop In answers so, as one that lacks `configureDropIn` does; an update notice; and the
- * `bye` that ends the session.
+ * no Drop In answers so, as one that lacks `configureDropIn` does; a Drop In, which such a
+ * device refuses so, as one that lacks `startDropIn` does, and its `conversation.end`; an update
+ * notice; and the `bye` that ends the session.
  */
 export interface DeviceSession {
   answer?(request: UpdateRequest): Promise<UpdateAnswer>;
   configureDropIn?(on: boolean): Promise<DropInAnswer>;
+  startDropIn?(start: DropInStart): Promise<DropInJoin>;
+  endConversation?(conversation: string, reason: string): void;
   notice?(channel: string, version: string): void;
   bye?(reason: string): void;
 }
@@ -267,6 +321,9 @@ export interface FirstAnswer {
   memberId: string;
   /** The device it shows, if any: it goes with it. */
   deviceId?: string;
+  /** The Drop In it started, if any, which a retry answers as it now is (the app API 1.17,
+   *  Dropping in: Starting one). */
+  dropInId?: string;
   createTime: number;
 }
 
@@ -299,6 +356,19 @@ export class State {
   /** The service's Drop In switch, on the cloud's admin page (the app API 1.17, Dropping in):
    *  as the settings start it. */
   dropInService = false;
+  /** The records of the Drop Ins that devices took, by identifier. */
+  readonly dropIns = new Map<string, DropInRecord>();
+  /** The Drop Ins under way, and those whose devices have not joined yet, by identifier. */
+  readonly calls = new Map<string, DropInCall>();
+  /** The simulated media server, with the Drop Ins' rooms. */
+  readonly rooms = new Rooms();
+
+  /** The cloud ends, with `reason`, each Drop In under way or waiting for which `ends` holds. */
+  endDropIns(ends: (call: DropInCall) => boolean, reason: string): void {
+    for (const call of [...this.calls.values()]) {
+      if (ends(call)) call.end(reason);
+    }
+  }
 
   /** The account whose identity this is, if any. */
   accountOf(provider: Provider, subject: string): Account | undefined {
@@ -312,8 +382,10 @@ export class State {
     return undefined;
   }
 
-  /** End a session: its refresh tokens stop working, and its access tokens at once. */
+  /** End a session: its refresh tokens stop working, and its access tokens at once. A Drop In
+   *  that its app made ends, `not_allowed`. */
   endSession(sessionId: string): boolean {
+    this.endDropIns((call) => call.sessionId === sessionId, NOT_ALLOWED);
     for (const [token, refresh] of this.refreshTokens) {
       if (refresh.sessionId === sessionId) this.refreshTokens.delete(token);
     }
@@ -337,9 +409,11 @@ export class State {
   }
 
   /** Remove a person from their home, with the invitations they made or used, and what was
-   *  theirs there: the first answers they were given, and their challenges. The devices they
-   *  added are the home's, and stay. */
+   *  theirs there: the first answers they were given, and their challenges. Their Drop In under
+   *  way ends, `not_allowed`. The devices they added, and the records of their Drop Ins, are the
+   *  home's, and stay. */
   deleteMember(memberId: string): void {
+    this.endDropIns((call) => call.memberId === memberId, NOT_ALLOWED);
     const member = this.members.get(memberId);
     this.members.delete(memberId);
     for (const [challenge, issued] of this.challenges) {
@@ -357,13 +431,17 @@ export class State {
     }
   }
 
-  /** Delete a home, with its people, its invitations and its devices, which are revoked. */
+  /** Delete a home, with its people, its invitations, its devices, which are revoked, and the
+   *  records of its Drop Ins. */
   deleteHome(homeId: string): void {
     for (const member of this.membersOf(homeId)) {
       this.deleteMember(member.id);
     }
     for (const device of this.devicesOf(homeId)) {
       this.deleteDevice(device.id);
+    }
+    for (const record of [...this.dropIns.values()]) {
+      if (record.homeId === homeId) this.dropIns.delete(record.id);
     }
     this.homes.delete(homeId);
   }
@@ -382,8 +460,9 @@ export class State {
   }
 
   /** Remove a device, which revokes it: the cloud forgets its key, and the first answers that
-   *  show it. Its control channel ends with it. */
+   *  show it. A Drop In under way on it ends, `not_allowed`, and then its control channel. */
   deleteDevice(deviceId: string): void {
+    this.endDropIns((call) => call.deviceId === deviceId, NOT_ALLOWED);
     for (const [key, answer] of this.firstAnswers) {
       if (answer.deviceId === deviceId) this.firstAnswers.delete(key);
     }

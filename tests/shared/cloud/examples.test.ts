@@ -12,6 +12,9 @@ import {
   type ChannelFile,
   type CloudRequest,
   type DeviceSession,
+  type DropInAnswer,
+  type DropInJoin,
+  type DropInStart,
   type HelloAnswer,
   type Method,
   type SimulatedOptions,
@@ -164,6 +167,54 @@ class UpdatingRobot implements DeviceSession {
   }
 }
 
+/**
+ * The robot of drop-in.json, at the cloud link 3.15: it takes Drop Ins, reports no updates of its
+ * own, and decides as the cloud link's drop-in.json has it, refusing while it is muted. So the
+ * replay checks the cloud's part: what it relays, when it answers, and the records it keeps.
+ */
+class DroppingRobot implements DeviceSession {
+  readonly robot: Robot;
+  /** Whether someone at it muted it. */
+  muted = false;
+  /** What the cloud told it, in order. */
+  readonly heard: unknown[] = [];
+  private on = false;
+
+  constructor(
+    private readonly cloud: SimulatedCloud,
+    id: string,
+    private readonly link: string,
+  ) {
+    this.robot = new Robot(id);
+  }
+
+  hello(): HelloAnswer {
+    const hello = {
+      ...HELLO,
+      software: '0.9.0',
+      link: this.link,
+      drop_in: { on: this.on },
+      allowed_classes: ['informational', 'privacy', 'system'],
+    };
+    return this.cloud.connectDevice(this.robot.key, hello, this);
+  }
+
+  async configureDropIn(on: boolean): Promise<DropInAnswer> {
+    this.heard.push({ type: 'drop_in.configure', on });
+    this.on = on;
+    return { drop_in: { on } };
+  }
+
+  async startDropIn(start: DropInStart): Promise<DropInJoin> {
+    this.heard.push({ type: 'conversation.start', drop_in: start });
+    return this.on && !this.muted ? { joined: true } : { error: 'not_allowed' };
+  }
+
+  endConversation(conversation: string, reason: string): void {
+    this.heard.push({ type: 'conversation.end', conversation, reason });
+  }
+}
+
 // The fields of a device's `update` that are the cloud's (the app API, Reading a home's devices).
 const THE_CLOUDS = ['required', 'notes', 'actions'];
 
@@ -193,6 +244,7 @@ class Replay {
   robot?: ExampleRobot;
   /** The robot of an update example, if it is one. */
   updating?: UpdatingRobot;
+  dropping?: DroppingRobot;
 
   constructor(
     first: string,
@@ -365,6 +417,9 @@ class Replay {
         if (step.note.includes('connection is good again') && this.updating !== undefined) {
           this.updating.slow = false;
         }
+        if (step.note.includes('has muted the robot') && this.dropping !== undefined) {
+          this.dropping.muted = true;
+        }
         continue;
       }
       const answer = steps[++index];
@@ -404,6 +459,10 @@ const MADE_UP = [
   'access_token',
   'refresh_token',
   'id_token',
+  'token',
+  // A Drop In's times, which the cloud's clock gives: the same in each answer that shows it.
+  'start_time',
+  'end_time',
 ];
 // Fields for logs, not part of the protocol.
 const LOGGED = ['detail', 'error_description'];
@@ -551,8 +610,11 @@ test('devices.json: a robot set up, named, read, taken back after it lost what i
 });
 
 /** Linh's home and her robot Bi, the update examples' robot, set up as in devices.json. */
-async function withBi(simulated: SimulatedOptions = {}): Promise<Replay> {
-  const replay = new Replay('linh', { server: 'https://cloud.example' }, simulated);
+async function withBi(
+  simulated: SimulatedOptions = {},
+  settings: Partial<SimulatedSettings> = {},
+): Promise<Replay> {
+  const replay = new Replay('linh', { server: 'https://cloud.example', ...settings }, simulated);
   await replay.signIn('linh', { ...LINH, subject: '109876543210987654321' }, 'Pixel 8');
   const home = await replay.call(
     'POST',
@@ -614,3 +676,37 @@ test('update-requests.json: installing, joining the beta, cancelling, requests t
     { type: 'update.configure', automatic: false },
   ]);
 });
+
+test('drop-in.json: a Drop In turned on, made and hung up, its record read, one refused, and the record deleted', async () => {
+  const replay = await withBi({}, { media: 'wss://media.cloud.example' });
+  replay.cloud.allowDropIn(true);
+  const robot = new DroppingRobot(replay.cloud, BI, linkOf('drop-in', BI));
+  await replay.setUp(robot.robot, replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b'), 'Bi');
+  expect(robot.hello()).toBe('hello');
+  replay.dropping = robot;
+  await replay.run(example('drop-in'), {});
+  // What the cloud told it, as the cloud link's drop-in.json has it: the person by their identity
+  // in the room and their name, and the end of the Drop In that she hung up.
+  const link = cloudLinkExample('drop-in');
+  const [first, second] = link.filter((message) => message.type === 'conversation.start');
+  const start = (message: Body) => ({
+    type: 'conversation.start',
+    drop_in: {
+      conversation: replay.ours(message.conversation),
+      ...(replay.ours(message.drop_in) as Body),
+    },
+  });
+  expect(robot.heard).toEqual([
+    { type: 'drop_in.configure', on: true },
+    start(first),
+    { type: 'conversation.end', conversation: replay.ours(first.conversation), reason: 'user' },
+    { ...start(second), drop_in: { ...start(second).drop_in, conversation: expect.any(String) } },
+  ]);
+});
+
+/** The messages of the cloud link's example `name`. */
+function cloudLinkExample(name: string): Body[] {
+  const path = join(__dirname, '..', '..', '..', 'platform', 'protocols', 'cloud', 'examples');
+  const steps: Step[] = JSON.parse(readFileSync(join(path, `${name}.json`), 'utf8')).messages;
+  return steps.flatMap((step) => (step.message === undefined ? [] : [step.message]));
+}

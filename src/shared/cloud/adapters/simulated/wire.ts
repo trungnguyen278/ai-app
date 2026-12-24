@@ -62,6 +62,8 @@ const TYPED: Readonly<Record<ProblemCode, [number, string]>> = {
   update_in_progress: [409, 'Update in progress'],
   unknown_channel: [409, 'Unknown channel'],
   drop_in_unavailable: [409, 'Drop in unavailable'],
+  drop_in_not_allowed: [409, 'Drop In not allowed'],
+  device_busy: [409, 'Device busy'],
 };
 
 /** An answer, thrown from where a request is refused to where it is answered. */

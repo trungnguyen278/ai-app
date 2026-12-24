@@ -57,7 +57,7 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
       updater === null
         ? ''
         : `${updater.software}:${updater.busy}:${updater.charging}:${updater.failNext}:` +
-          `${updater.dropIn}:${updater.privacy}`,
+          `${updater.dropIn}:${updater.privacy}:${updater.muted}:${updater.dropInFrom?.conversation}`,
   );
   const { code, discriminator } = device.secret;
   const state = !device.open
@@ -154,7 +154,9 @@ function Updates({ device, updater }: { device: SimulatedDevice; updater: Simula
 
 /**
  * What the device's own settings and its owner do to its Drop In (the cloud link 3.15, Drop In):
- * the setting, which they turn off and never on, and the `privacy` class, which its owner allows.
+ * the setting, which they turn off and never on, and the `privacy` class, which its owner allows;
+ * its microphone, muted; and, while someone drops in, who, as its screen shows them, and the touch
+ * that ends it.
  */
 function DropIn({ updater }: { updater: SimulatedUpdater }) {
   const text = useText();
@@ -173,6 +175,22 @@ function DropIn({ updater }: { updater: SimulatedUpdater }) {
         value={updater.privacy}
         onChange={(allowed) => updater.setPrivacy(allowed)}
       />
+      <Switch
+        label={text('setup.simulated.muted')}
+        detail={text('setup.simulated.muted.detail')}
+        value={updater.muted}
+        onChange={(muted) => updater.setMuted(muted)}
+      />
+      {updater.dropInFrom !== undefined && (
+        <>
+          <Text>{text('setup.simulated.dropping_in', { name: updater.dropInFrom.name })}</Text>
+          <Button
+            variant="secondary"
+            label={text('setup.simulated.hang_up')}
+            onPress={() => updater.hangUp()}
+          />
+        </>
+      )}
     </>
   );
 }

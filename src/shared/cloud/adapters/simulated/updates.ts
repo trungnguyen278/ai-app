@@ -260,10 +260,12 @@ async function notSupported(): Promise<UpdateAnswer> {
   return { error: NOT_SUPPORTED };
 }
 
-/** What `answered` gives within `device_answer_timeout`, or undefined past it: the wait for a
- *  device's answer to a request that the cloud relays (the app API 1.13, The cloud's wait). */
-export async function answerWithin<T>(context: Context, answered: Promise<T>) {
+/** What `answered` gives within `device_answer_timeout`, or undefined past it, or once `gone`
+ *  aborts: the wait for a device's answer to a request that the cloud relays (the app API 1.13,
+ *  The cloud's wait). */
+export async function answerWithin<T>(context: Context, answered: Promise<T>, gone?: AbortSignal) {
   const stop = new AbortController();
+  gone?.addEventListener('abort', () => stop.abort());
   const timedOut = context
     .sleep(context.settings.device_answer_timeout, stop.signal)
     .then(() => undefined);

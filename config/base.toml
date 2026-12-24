@@ -231,6 +231,13 @@ device_answer_timeout = 10
 # offers Drop In on a device that takes one, with no admin page to turn it on. ai-cloud's starts
 # off, on its admin page (the app API 1.17, Dropping in), and a test turns it as its operator.
 drop_in_service = true
+# The address of the media server that a Drop In's room is on, which its answer gives the app
+# with the person's token (the app API 1.17, Dropping in). Under .invalid too: the simulated
+# rooms are in memory, and the app reaches them so only with the simulated cloud.
+media = "wss://media.simulated.invalid"
+# Seconds the cloud keeps the record of a Drop In after it began: 90 days, as Alexa's history
+# keeps calls and Drop Ins (the app API 1.17, Settings; ai-platform ADR-0027, decision 7.3).
+drop_in_retention = 7_776_000
 
 [cloud.simulated.nonce_rate]
 # How many nonces the phone gets: 10 a minute.

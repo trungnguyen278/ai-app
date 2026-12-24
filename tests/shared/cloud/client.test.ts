@@ -716,3 +716,69 @@ test("a device's Drop In setting: its path and body, with no key, the device as 
   const unavailable = (await refusal(client.configureDropIn(home.id, ROBOT, true))) as Refused;
   expect([unavailable.status, unavailable.is('drop_in_unavailable')]).toEqual([409, true]);
 });
+
+test('Drop Ins: their paths, bodies and keys, a start whose answer was lost, the records, and the refusals', async () => {
+  const { person, spy, cloud, delays } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  const robot = new Robot(ROBOT);
+  await client.registerDevice(home.id, {
+    registration: await registration(client, home.id, robot),
+  });
+  let answer: 'joined' | 'not_allowed' | 'busy' = 'joined';
+  const ends: string[] = [];
+  const session: DeviceSession = {
+    startDropIn: async () => (answer === 'joined' ? { joined: true } : { error: answer }),
+    endConversation: (_conversation, reason) => void ends.push(reason),
+  };
+  const hello = { ...HELLO, link: '3.15', drop_in: { on: true }, allowed_classes: ['privacy'] };
+  expect(cloud.connectDevice(robot.key, hello, session)).toBe('hello');
+  const sent = () => {
+    const { method, target, headers, body } = spy.requests.at(-1)!;
+    return { method, target, key: headers['idempotency-key'], body };
+  };
+  // The cloud opens it, but its answer never arrives: the retry, with that key, gets the same one.
+  spy.instead.push(async (request) => {
+    await cloud.send(request);
+    throw new Unreachable('timeout');
+  });
+  const dropIn = await client.startDropIn(home.id, ROBOT);
+  const [lost, retry] = spy.requests.slice(-2);
+  expect([lost.method, lost.target]).toEqual(['POST', `/app/v1/homes/${home.id}/drop-ins`]);
+  expect(JSON.parse(lost.body!)).toEqual({ device_id: ROBOT });
+  expect(lost.headers['idempotency-key']).toMatch(/^"[0-9a-f-]{36}"$/);
+  expect(retry.headers['idempotency-key']).toBe(lost.headers['idempotency-key']);
+  expect(delays).toEqual([SETTINGS.retry_delay]);
+  expect(dropIn.media?.livekit?.url).toBe(SETTINGS.simulated.media);
+  const ended = await client.endDropIn(home.id, dropIn.id);
+  expect(sent()).toEqual({
+    method: 'POST',
+    target: `/app/v1/homes/${home.id}/drop-ins/${dropIn.id}:end`,
+    key: undefined,
+    body: undefined,
+  });
+  expect([ended.end_reason, ended.media, ends]).toEqual(['user', undefined, ['user']]);
+  const records = await client.dropIns(home.id);
+  expect(sent().target).toBe(`/app/v1/homes/${home.id}/drop-ins?page_size=${SETTINGS.page_size}`);
+  expect(records.drop_ins.map((record) => record.id)).toEqual([dropIn.id]);
+  expect((await client.dropIn(home.id, dropIn.id)).end_reason).toBe('user');
+  expect(sent()).toMatchObject({
+    method: 'GET',
+    target: `/app/v1/homes/${home.id}/drop-ins/${dropIn.id}`,
+  });
+  await client.deleteDropIn(home.id, dropIn.id);
+  expect(sent()).toMatchObject({
+    method: 'DELETE',
+    target: `/app/v1/homes/${home.id}/drop-ins/${dropIn.id}`,
+  });
+  expect((await client.dropIns(home.id)).drop_ins).toEqual([]);
+  // The device's refusals are the problems that the app tells apart.
+  for (const [said, problem] of [
+    ['not_allowed', 'drop_in_not_allowed'],
+    ['busy', 'device_busy'],
+  ] as const) {
+    answer = said;
+    const refused = (await refusal(client.startDropIn(home.id, ROBOT))) as Refused;
+    expect([refused.status, refused.is(problem)]).toEqual([409, true]);
+  }
+});

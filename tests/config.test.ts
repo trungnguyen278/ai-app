@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { getConfig, type ConfigContext } from 'expo/config';
-import { compileModsAsync } from 'expo/config-plugins';
+import { compileModsAsync, type AndroidConfig } from 'expo/config-plugins';
+import { getPrebuildConfigAsync } from '@expo/prebuild-config';
 
 import appConfig, {
   appTransportSecurity,
@@ -322,8 +323,9 @@ function bounds(schema: Schema): Schema {
   );
 }
 
-/** How a setting's description names what the app API's schema bounds it with. */
-const NAMED = /the app API's \$defs\/(\w+)(?:, (\w+))?/i;
+/** How a setting's description names what the app API's schema bounds it with: a definition, and
+ *  a property of it, or of a property of it, and so on, their names joined by dots. */
+const NAMED = /the app API's \$defs\/(\w+)(?:, ([\w.]+))?/i;
 
 test("each setting that the app API bounds keeps the app API's bounds", () => {
   const api = readSchema(join(__dirname, '..', 'platform', 'protocols', 'app', 'schema.json'))
@@ -334,11 +336,11 @@ test("each setting that the app API bounds keeps the app API's bounds", () => {
     const { description } = node as Schema;
     const named = typeof description === 'string' ? NAMED.exec(description) : null;
     if (named !== null) {
-      const [, definition, property] = named;
-      const theirs =
-        property === undefined
-          ? api[definition]
-          : (api[definition].properties as Record<string, Schema>)[property];
+      const [, definition, path] = named;
+      const theirs = (path?.split('.') ?? []).reduce(
+        (schema, property) => (schema.properties as Record<string, Schema>)[property],
+        api[definition],
+      );
       bound[at] = { ours: bounds(node as Schema), theirs: bounds(theirs) };
     }
     for (const [key, child] of Object.entries(node)) walk(child, `${at}/${key}`);
@@ -383,7 +385,7 @@ describe("Expo's configuration", () => {
     ]);
   });
 
-  test("asks for the camera, Bluetooth and Face ID in each catalog's language, and never for the microphone", () => {
+  test("asks for the camera, Bluetooth, Face ID and the microphone in each catalog's language", () => {
     const camera = expo().plugins?.find(
       (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-camera',
     );
@@ -391,10 +393,23 @@ describe("Expo's configuration", () => {
       'expo-camera',
       {
         cameraPermission: CATALOGS.en['native.camera'],
-        microphonePermission: false,
+        microphonePermission: CATALOGS.en['native.microphone'],
         recordAudioAndroid: false,
       },
     ]);
+    // A Drop In's sound, through LiveKit, whose WebRTC asks for the microphone and the camera.
+    expect(expo().plugins).toEqual(
+      expect.arrayContaining([
+        '@livekit/react-native-expo-plugin',
+        [
+          '@config-plugins/react-native-webrtc',
+          {
+            cameraPermission: CATALOGS.en['native.camera'],
+            microphonePermission: CATALOGS.en['native.microphone'],
+          },
+        ],
+      ]),
+    );
     const bluetooth = expo().plugins?.find(
       (plugin) => Array.isArray(plugin) && plugin[0] === 'react-native-ble-manager',
     );
@@ -422,6 +437,7 @@ describe("Expo's configuration", () => {
               NSCameraUsageDescription: messages['native.camera'],
               NSBluetoothAlwaysUsageDescription: messages['native.bluetooth'],
               NSFaceIDUsageDescription: messages['native.face_id'],
+              NSMicrophoneUsageDescription: messages['native.microphone'],
             },
           },
         ]),
@@ -459,6 +475,11 @@ describe("Expo's configuration", () => {
           data: [{ scheme: 'https', host: 'links.example', path: '/join' }],
           category: ['BROWSABLE', 'DEFAULT'],
         },
+      ],
+      blockedPermissions: [
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.WAKE_LOCK',
+        'android.permission.FOREGROUND_SERVICE',
       ],
     });
     expect(expo().ios?.associatedDomains).toEqual(['applinks:links.example']);
@@ -515,6 +536,7 @@ describe("Expo's configuration", () => {
           NSBluetoothAlwaysUsageDescription: messages['native.bluetooth'],
           NSLocalNetworkUsageDescription: messages['native.local_network'],
           NSFaceIDUsageDescription: messages['native.face_id'],
+          NSMicrophoneUsageDescription: messages['native.microphone'],
         },
       });
     }
@@ -595,9 +617,10 @@ describe("Expo's configuration", () => {
     );
   });
 
-  test("gives iOS Face ID's reason, which every plugin that names it writes", async () => {
+  test("gives iOS Face ID's and the microphone's reasons, which every plugin that names them writes", async () => {
     // Expo runs the plugins' mods in reverse: the first plugin that writes a key writes it last,
-    // and expo-secure-store's would have deleted the reason that expo-local-authentication wrote.
+    // and expo-secure-store's would have deleted the reason that expo-local-authentication wrote,
+    // as expo-camera's would delete the microphone's, which WebRTC's plugin wrote.
     const root = join(__dirname, '..');
     const { exp } = getConfig(root, { skipSDKVersionRequirement: true, isModdedConfig: true });
     const compiled = await compileModsAsync(exp, {
@@ -606,5 +629,45 @@ describe("Expo's configuration", () => {
       introspect: true,
     });
     expect(compiled.ios?.infoPlist?.NSFaceIDUsageDescription).toBe(CATALOGS.en['native.face_id']);
+    expect(compiled.ios?.infoPlist?.NSMicrophoneUsageDescription).toBe(
+      CATALOGS.en['native.microphone'],
+    );
+    expect(compiled.ios?.infoPlist?.NSCameraUsageDescription).toBe(CATALOGS.en['native.camera']);
+  });
+
+  test('asks Android for the microphone, which a Drop In needs, and removes what the libraries ask for and the app never uses', async () => {
+    // As `expo prebuild` reads the configuration (@expo/cli's configureProjectAsync), with Expo's
+    // own plugins, which write `blockedPermissions`; introspected, on Expo's template's manifest,
+    // whatever a build left in `android`. The libraries' own manifests merge only in Gradle's
+    // build, whose permissions CI checks (scripts/android-permissions.mjs).
+    const root = mkdtempSync(join(tmpdir(), 'prebuild-'));
+    try {
+      const { exp } = await getPrebuildConfigAsync(join(__dirname, '..'), {
+        platforms: ['android'],
+      });
+      const compiled = await compileModsAsync(exp, {
+        projectRoot: root,
+        platforms: ['android'],
+        introspect: true,
+      });
+      const { manifest } = compiled._internal?.modResults?.android
+        ?.manifest as AndroidConfig.Manifest.AndroidManifest;
+      const asked = (manifest['uses-permission'] ?? []).map(({ $ }) => $);
+      const microphone = 'android.permission.RECORD_AUDIO';
+      expect(asked.filter((permission) => permission['android:name'] === microphone)).toEqual([
+        { 'android:name': microphone },
+      ]);
+      for (const unused of [
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.WAKE_LOCK',
+        'android.permission.FOREGROUND_SERVICE',
+      ]) {
+        expect(asked.filter((permission) => permission['android:name'] === unused)).toEqual([
+          { 'android:name': unused, 'tools:node': 'remove' },
+        ]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

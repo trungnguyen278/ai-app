@@ -10,5 +10,5 @@ export { JoinScreen } from './screens/JoinScreen';
 export { OneHome } from './screens/OneHome';
 export { PersonScreen } from './screens/PersonScreen';
 export { usePersonName } from './services/homes';
-export { mayAllowDropIn, mayManage } from './domain/permissions';
+export { mayAllowDropIn, mayDeleteDropIn, mayManage } from './domain/permissions';
 export { HOMES_READ } from './domain/keys';

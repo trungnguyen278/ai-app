@@ -25,6 +25,13 @@ export function mayAllowDropIn(role: string | undefined): boolean {
   return roleOf(role) === 'owner';
 }
 
+/** Whether a person of `role` may delete the record of a Drop In: the owner alone (PRIV-4). The
+ *  records are the home's audit trail, which protects the people at the device, so a person who
+ *  dropped in cannot delete their own (the app API 1.17, Dropping in: The records). */
+export function mayDeleteDropIn(role: string | undefined): boolean {
+  return roleOf(role) === 'owner';
+}
+
 /** Whether `target` is a member or a profile, whom admins look after. */
 function inAdminsCare(target: Target): boolean {
   return !hasAccount(target.kind) || roleOf(target.role) === 'member';

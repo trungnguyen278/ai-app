@@ -11,7 +11,9 @@ export type {
   Description as DeviceDescription,
   DeviceSession,
   DropInAnswer,
+  DropInJoin,
   DropInReport,
+  DropInStart,
   Hello as DeviceHello,
   InstallReport,
   Release,
@@ -26,6 +28,7 @@ export {
 } from './adapters/simulated/updater';
 export type { DeviceCloud, SimulatedUpdaterOptions } from './adapters/simulated/updater';
 export type { PublicJwk } from './adapters/simulated/registration';
+export type { Guest as RoomGuest, Presence as RoomPresence } from './adapters/simulated/rooms';
 export { CloudClient, SignInClient } from './client';
 export type {
   Changes,
