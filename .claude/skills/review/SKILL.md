@@ -166,6 +166,7 @@ The linters and the tests the README lists, as CI runs them. A failing check is 
 
 - English everywhere; SPDX header on new source files; no personal or machine-specific values; no product name.
 - Docs travel with the change: the README, ADRs (`Proposed` unless explicitly agreed), the dev log.
+- An accepted ADR's text is never rewritten (the `adr` checklist, step 6): a later change is a new ADR that supersedes or amends it, with `Supersedes:` or `Amends:` in the new one and `Superseded by` or `Amended by:` in the old one, or a dated item in its `Revised:` line that says what changes, the text staying as it was; the old ADR's row names each. A pull request that edits an accepted ADR's body in place, writes a new decision into a `Revised:` item, names an amendment on one side only, or marks another repository's ADR has missed it.
 - An ADR says what the code does, in the code's order: ADR-0012 said that hanging up sent `:end` before leaving the room, which the code does after (ai-app#62's review).
 - `<type>(<scope>): <summary>`, one commit per pull request, `<type>/<short-description>` branch.
 - Each CI job sets `timeout-minutes`, with how it was chosen: twice its slowest passing job of the latest runs (`gh api repos/<owner>/<repo>/actions/runs/<id>/jobs`), rounded up to ten minutes. Without one, a test that hangs holds the job for GitHub's default of 6 hours. A change that makes a job slower measures it again.
