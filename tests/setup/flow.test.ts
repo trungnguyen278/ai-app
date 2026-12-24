@@ -44,6 +44,29 @@ function eavesdropper(devices: SimulatedDevice[]) {
   return { radio, links };
 }
 
+/** `simulated`, whose `which` fails once, at its call `at`, as react-native-ble-manager 14.1.0's `start()` does on
+ * Android when the system refuses its receivers (innoveit/react-native-ble-manager#1461): with a
+ * string, and it starts afresh at the next call. */
+function failingOnce(simulated: Radio, which: 'state' | 'allow' | 'scan', at = 1) {
+  const calls = { state: 0, allow: 0, scan: 0 };
+  const refused = () => Promise.reject('Failed to register receivers: refused');
+  const radio: Radio = {
+    state: () => {
+      calls.state += 1;
+      return which === 'state' && calls.state === at ? refused() : simulated.state();
+    },
+    allow: () => {
+      calls.allow += 1;
+      return which === 'allow' && calls.allow === at ? refused() : simulated.allow();
+    },
+    scan: (seconds) => {
+      calls.scan += 1;
+      return which === 'scan' && calls.scan === at ? refused() : simulated.scan(seconds);
+    },
+  };
+  return { radio, calls };
+}
+
 /** A point where a fake radio waits: `reaching` settles once it is reached, and it goes on at
  * `open`. */
 function gate() {
@@ -527,6 +550,68 @@ describe('Bluetooth', () => {
     const { flow } = start({ radio });
     await flow.begin();
     expect(flow.current()).toEqual({ step: 'radio', state: 'blocked' });
+  });
+
+  test('Bluetooth that does not start is the phone’s failure: trying again asks it again', async () => {
+    const { devices, start, radio: simulated } = await world();
+    const { radio, calls } = failingOnce(simulated, 'allow');
+    const { flow } = start({ radio });
+    await flow.begin();
+    expect(flow.current()).toEqual({ step: 'failed', failure: 'radio', retry: true });
+    expect(devices[0].advertising).toBe(true);
+    await flow.retry();
+    expect(calls.allow).toBe(2);
+    expect(flow.current()).toEqual({ step: 'code' });
+    expect(flow.scanned(qrOf(devices[0]))).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((await rest(flow)).step).toBe('networks');
+  });
+
+  test('Bluetooth that fails as the code is tried is the phone’s failure: trying again tries the code', async () => {
+    const { devices, start, radio: simulated } = await world();
+    const { radio, calls } = failingOnce(simulated, 'allow', 2);
+    const { flow } = start({ radio });
+    await flow.begin();
+    expect(flow.scanned(qrOf(devices[0]))).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await rest(flow)).toEqual({ step: 'failed', failure: 'radio', retry: true });
+    await flow.retry();
+    expect(calls.allow).toBe(3);
+    expect((await rest(flow)).step).toBe('networks');
+  });
+
+  test('Bluetooth that does not look for devices is the phone’s failure: trying again tries the code', async () => {
+    const { devices, start, radio: simulated } = await world();
+    const { radio, calls } = failingOnce(simulated, 'scan');
+    const { flow } = start({ radio });
+    await flow.begin();
+    expect(flow.scanned(qrOf(devices[0]))).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await rest(flow)).toEqual({ step: 'failed', failure: 'radio', retry: true });
+    await flow.retry();
+    expect(calls.scan).toBe(2);
+    expect((await rest(flow)).step).toBe('networks');
+  });
+
+  test('Bluetooth that fails when read again is the phone’s failure', async () => {
+    const { start, radio: simulated } = await world({ radio: { state: 'off' } });
+    const { radio } = failingOnce(simulated, 'state');
+    const { flow } = start({ radio });
+    await flow.begin();
+    expect(flow.current()).toEqual({ step: 'radio', state: 'off' });
+    await flow.recheck();
+    expect(flow.current()).toEqual({ step: 'failed', failure: 'radio', retry: true });
+  });
+
+  test('Bluetooth that fails when read after an empty scan is the phone’s failure', async () => {
+    const { devices, start, radio: simulated } = await world();
+    const { radio } = failingOnce(simulated, 'state');
+    radio.scan = async () => [];
+    const { flow } = start({ radio });
+    await flow.begin();
+    expect(flow.scanned(qrOf(devices[0]))).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await rest(flow)).toEqual({ step: 'failed', failure: 'radio', retry: true });
   });
 });
 

@@ -48,6 +48,9 @@ export type Failure =
   | 'interrupted'
   /** The device sent or answered what set-up does not allow. */
   | 'broken'
+  /** The phone's own Bluetooth failed: it did not start, or did not look for devices. The device
+   * has no part in it. */
+  | 'radio'
   /** The cloud could not be asked: `error` says why. */
   | 'cloud';
 
@@ -110,6 +113,16 @@ class CloudFailed extends Error {
   }
 }
 
+/** The phone's radio failed, whatever it threw: react-native-ble-manager's `start()` on Android
+ * rejects when the system refuses its receivers (innoveit/react-native-ble-manager#1461). The
+ * device has no part in it. */
+class RadioFailed extends Error {
+  constructor(readonly failure: unknown) {
+    super("the phone's radio failed");
+    this.name = 'RadioFailed';
+  }
+}
+
 /** A device in one of the person's homes, as the cloud names them. */
 interface Place {
   homeId: string;
@@ -159,18 +172,14 @@ export class SetupFlow {
 
   /** After the explanation: asks for Bluetooth, if the phone has not, then the code. */
   begin(): Promise<void> {
-    return this.run(async () => {
-      const state = await this.deps.radio.allow();
-      this.check();
-      this.set(state === 'ready' ? { step: 'code' } : { step: 'radio', state: blocked(state) });
-    });
+    return this.run(() => this.allow());
   }
 
   /** Reads Bluetooth's state again: the person came back from the settings, or turned it on. A
    * code given before Bluetooth went off is tried then. */
   recheck(): Promise<void> {
     return this.run(async () => {
-      const state = await this.deps.radio.state();
+      const state = await this.fromRadio((radio) => radio.state());
       this.check();
       if (state === 'ready') {
         if (this.target !== null) return this.find();
@@ -300,6 +309,12 @@ export class SetupFlow {
       this.fail(error.reason === 'broken' ? 'broken' : 'interrupted', true, () => this.resume());
       return;
     }
+    if (error instanceof RadioFailed) {
+      // The phone's own Bluetooth: trying again asks it again, then tries a code given already.
+      await this.end();
+      this.fail('radio', true, () => this.allow());
+      return;
+    }
     if (!(error instanceof CloudFailed)) {
       // An error that set-up does not expect at this step, such as `server` or `identity` to
       // `register`: the session cannot go on.
@@ -350,6 +365,23 @@ export class SetupFlow {
     await open?.close();
   }
 
+  /** Asks for Bluetooth, if the phone has not, then the code; a code given already is tried. */
+  private async allow(): Promise<void> {
+    if (this.target !== null) return this.find();
+    const state = await this.fromRadio((radio) => radio.allow());
+    this.check();
+    this.set(state === 'ready' ? { step: 'code' } : { step: 'radio', state: blocked(state) });
+  }
+
+  /** What the phone's radio answers: its failure is the phone's own, never the device's. */
+  private async fromRadio<T>(ask: (radio: Radio) => Promise<T>): Promise<T> {
+    try {
+      return await ask(this.deps.radio);
+    } catch (error) {
+      throw new RadioFailed(error);
+    }
+  }
+
   /** The devices in set-up, then the one whose discriminator matches, and the code on it. */
   private async find(): Promise<void> {
     const target = this.target;
@@ -360,12 +392,14 @@ export class SetupFlow {
     this.set({ step: 'working', work: 'finding' });
     // Bluetooth may have been turned off, or refused in the settings, since the explanation: the
     // person is told so, and the code is tried once it is back (`recheck`).
-    const state = await this.deps.radio.allow();
+    const state = await this.fromRadio((radio) => radio.allow());
     this.check();
     if (state !== 'ready') {
       return this.set({ step: 'radio', state: blocked(state) });
     }
-    const nearby = await this.deps.radio.scan(this.deps.session.settings.scan_time);
+    const nearby = await this.fromRadio((radio) =>
+      radio.scan(this.deps.session.settings.scan_time),
+    );
     this.check();
     if (nearby.length === 0) {
       if (await this.radioLost()) return;
@@ -418,7 +452,7 @@ export class SetupFlow {
    * is told so, rather than that no device answered, and the code is tried once it is back
    * (`recheck`). */
   private async radioLost(): Promise<boolean> {
-    const state = await this.deps.radio.state();
+    const state = await this.fromRadio((radio) => radio.state());
     this.check();
     if (state === 'ready') return false;
     this.set({ step: 'radio', state: blocked(state) });

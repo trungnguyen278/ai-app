@@ -292,6 +292,7 @@
   "setup.failed.not_allowed": "Vai trò của bạn trong nhà này không cho phép thêm thiết bị.",
   "setup.failed.interrupted": "Kết nối với thiết bị đã bị mất. Hãy để điện thoại gần nó rồi thử lại.",
   "setup.failed.broken": "Việc cài đặt đã dừng: thiết bị trả lời theo cách ứng dụng không mong đợi. Hãy thử lại.",
+  "setup.failed.radio": "Bluetooth của điện thoại đang gặp sự cố. Hãy tắt Bluetooth rồi bật lại, sau đó thử lại. Nếu vẫn không được, hãy khởi động lại điện thoại.",
   "setup.networks.title": "Chọn mạng Wi-Fi cho thiết bị",
   "setup.networks.empty": "Thiết bị không thấy mạng Wi-Fi nào. Hãy để nó gần router hơn rồi tìm lại.",
   "setup.networks.other": "Mạng khác…",

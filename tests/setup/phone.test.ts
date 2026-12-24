@@ -221,6 +221,16 @@ describe('the phone’s central', () => {
       expect(manager.start).toHaveBeenCalledWith({ showAlert: false });
     });
 
+    test('a library that does not start fails the question, and starts at the next', async () => {
+      const { central, manager } = android('on', 36, permissions());
+      // 14.1.0's `start()` when the system refuses its receivers
+      // (innoveit/react-native-ble-manager#1461).
+      manager.start.mockRejectedValueOnce('Failed to register receivers: refused');
+      await expect(central.allow()).rejects.toBe('Failed to register receivers: refused');
+      expect(await central.allow()).toBe('ready');
+      expect(manager.start).toHaveBeenCalledTimes(2);
+    });
+
     test.each([
       [PermissionsAndroid.RESULTS.DENIED, 'ask'],
       [PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN, 'blocked'],

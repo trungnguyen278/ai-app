@@ -292,6 +292,7 @@
   "setup.failed.not_allowed": "Your role in this home does not allow adding devices.",
   "setup.failed.interrupted": "The connection to the device was lost. Keep the phone close to it, then try again.",
   "setup.failed.broken": "Set-up stopped: the device answered in a way the app does not expect. Try again.",
+  "setup.failed.radio": "The phone's Bluetooth is not working. Turn Bluetooth off and back on, then try again. If it still does not work, restart the phone.",
   "setup.networks.title": "Choose a Wi-Fi network for the device",
   "setup.networks.empty": "The device sees no Wi-Fi network. Move it closer to the router, then look again.",
   "setup.networks.other": "Other network…",
