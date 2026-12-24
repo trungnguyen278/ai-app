@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The simulated cloud (ADR-0004, decision 3): the app API 1.17 in memory, behind the transport
+// The simulated cloud (ADR-0004, decision 3): the app API 1.19 in memory, behind the transport
 // port, as ai-cloud serves it. The development app runs on it with no cloud, and the tests run
 // on it end to end; ai-platform's examples are replayed against it, as against ai-cloud, so
 // that it keeps to the protocol. It is a development cloud: its provider signs anyone in, and it
@@ -24,6 +24,7 @@ import {
   type DropInReport,
   type Hello,
   type Random,
+  type SetupReport,
   type UpdateReport,
 } from './model';
 import type { PublicJwk } from './registration';
@@ -85,6 +86,7 @@ const ROUTES: readonly (readonly [Method, RegExp, Handler])[] = [
     new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:configureDropIn$`),
     devices.configureDropIn,
   ],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:openSetup$`), devices.openSetup],
   ['POST', new RegExp(`^/app/v1/homes/${ID}/drop-ins$`), dropIns.startDropIn],
   ['GET', new RegExp(`^/app/v1/homes/${ID}/drop-ins$`), dropIns.listDropIns],
   ['GET', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}$`), dropIns.readDropIn],
@@ -172,6 +174,12 @@ export class SimulatedCloud implements Transport {
    *  settings (the cloud link 3.15, `device.changed`). */
   reportDropIn(key: PublicJwk, dropIn: DropInReport): void {
     devices.reportDropIn(this.context(), key, dropIn);
+  }
+
+  /** A simulated device reports whether set-up is open on it, in its session, whenever set-up
+   *  opens or closes (the cloud link 3.16, Opening set-up). */
+  reportSetup(key: PublicJwk, setup: SetupReport): void {
+    devices.reportSetup(this.context(), key, setup);
   }
 
   /** A simulated device reports the safety classes that its owner allows, in its session. */

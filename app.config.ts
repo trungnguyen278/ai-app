@@ -40,6 +40,13 @@ const LINKS = join(__dirname, 'src', 'shared', 'cloud', 'links.json');
  */
 export const DEVICE_ANSWER_TIMEOUT = 10;
 
+/**
+ * The most seconds that a device in set-up takes to answer a message of the app, from reading it:
+ * `join_timeout`'s limit, which a join undone fits in too, and which the app waits longer than
+ * (platform/protocols/setup/README.md, Limits, since 2.4).
+ */
+export const JOIN_TIMEOUT = 60;
+
 type Table = { [key: string]: unknown };
 
 export interface Settings {
@@ -189,6 +196,13 @@ export function loadSettings(
   if (settings.cloud.simulated.device_answer_timeout > DEVICE_ANSWER_TIMEOUT) {
     throw new Error(
       `configuration: /cloud/simulated/device_answer_timeout must be at most ${limit}`,
+    );
+  }
+  // Set-up's limit on a device's answer (Limits): the app waits longer, so that an answer that
+  // comes in time reaches it (How the app runs it, How long the app waits).
+  if (settings.setup.answer_timeout <= JOIN_TIMEOUT) {
+    throw new Error(
+      "configuration: /setup/answer_timeout must be more than set-up's join_timeout (2.4, Limits)",
     );
   }
   return settings;

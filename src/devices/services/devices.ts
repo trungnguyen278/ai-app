@@ -148,3 +148,18 @@ export function useConfigureDropIn(homeId: string, deviceId: string) {
     onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
   });
 }
+
+/**
+ * Ask a device to open set-up (the app API 1.19, Opening set-up). The cloud relays it as an
+ * update request: the device as its answer leaves it, set-up open, goes into the cache at once,
+ * and the devices are read again either way, as after an update request.
+ */
+export function useOpenSetup(homeId: string, deviceId: string) {
+  const cloud = useCloud();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: () => cloud.openSetup(homeId, deviceId),
+    onSuccess: (device) => queries.setQueryData(devicesOf(homeId), answered(device)),
+    onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
+  });
+}

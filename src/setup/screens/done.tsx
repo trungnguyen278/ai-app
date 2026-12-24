@@ -261,18 +261,29 @@ function Ready({
 }
 
 /** A device of the person's homes on another network now: it is in its home already, and its
- * registration does not change (set-up 2.2, How the app runs it). */
+ * registration does not change (set-up 2.2, How the app runs it). Done opens its page, or goes
+ * back to it, for a device chosen there. As the person leaves, by Done or back, the home's devices
+ * are read again: the device has closed set-up, and its page, which may have stayed under this
+ * one, showed it open (the app API's setup-open.json reads the device then). */
 export function Moved({
   homeId,
   deviceId,
   network,
+  fromPage,
 }: {
   homeId: string;
   deviceId: string;
   network: NetworkStatus;
+  fromPage: boolean;
 }) {
   const text = useText();
+  const queries = useQueryClient();
   const name = shownSsid(network);
+  const page = `/homes/${homeId}/devices/${deviceId}`;
+  useEffect(
+    () => () => void queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
+    [queries, homeId],
+  );
   return (
     <Screen scroll style={styles.page}>
       <Text variant="title">{text('setup.moved.title')}</Text>
@@ -281,7 +292,7 @@ export function Moved({
       </Notice>
       <Button
         label={text('setup.done')}
-        onPress={() => router.replace(`/homes/${homeId}/devices/${deviceId}`)}
+        onPress={() => (fromPage ? goBack(page) : router.replace(page))}
       />
     </Screen>
   );

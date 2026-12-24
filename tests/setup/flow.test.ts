@@ -649,6 +649,46 @@ describe('a device in a home', () => {
     expect((await api.devices(home.id)).devices).toHaveLength(1);
   });
 
+  // Set-up 2.3, How the app runs it: from the app.
+  test('one chosen on its page, whose set-up the cloud opens, is given another network', async () => {
+    const made = await addedDevice();
+    const [device] = made.devices;
+    const setup = async () => (await made.api.devices(made.home.id)).devices[0].setup;
+    // Set-up opened on the device, then closed, each of which it reports in its session.
+    expect(await setup()).toEqual({ open: true });
+    device.closeSetUp();
+    const id = device.id.toLowerCase();
+    expect(await setup()).toEqual({ open: false });
+    expect((await made.api.openSetup(made.home.id, id)).setup).toEqual({ open: true });
+    expect(device.open).toBe(true);
+    const { flow } = made.start({ device: id });
+    const networks = await scan(flow, device);
+    await flow.choose(listed(networks, 'Quán cà phê'));
+    expect(flow.current()).toMatchObject({ step: 'moved', homeId: made.home.id, deviceId: id });
+    // Set-up closed, which the device reports.
+    expect(device.open).toBe(false);
+    expect(await setup()).toEqual({ open: false });
+  });
+
+  test('another device than the one chosen: its session ends, it stays in set-up, and trying again goes back to the code', async () => {
+    const made = await world({ devices: [{ joined: 'Quán cà phê' }, {}] });
+    const [chosen, other] = made.devices;
+    const added = made.start();
+    await scan(added.flow, chosen);
+    expect(added.flow.current()).toMatchObject({ step: 'added' });
+    const { flow, steps } = made.start({ device: chosen.id.toLowerCase() });
+    expect(await scan(flow, other)).toEqual({
+      step: 'failed',
+      failure: 'other_device',
+      retry: true,
+    });
+    // Nothing was asked of it but its info, and it advertises again, for its own set-up.
+    expect(works(steps)).not.toContain('scanning');
+    expect([other.open, other.advertising, other.bound]).toEqual([true, true, false]);
+    await flow.retry();
+    expect(flow.current()).toEqual({ step: 'code' });
+  });
+
   test("one of the person's other homes is given another network too", async () => {
     const { devices, start, api } = await addedDevice();
     const other = await api.createHome({ ...HOME, name: 'Nhà khác' });

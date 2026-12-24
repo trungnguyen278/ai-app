@@ -17,6 +17,7 @@ import {
   type DropInStart,
   type HelloAnswer,
   type Method,
+  type SetupAnswer,
   type SimulatedOptions,
   type SimulatedSettings,
   type UpdateAnswer,
@@ -232,6 +233,51 @@ function channelFile(name: string): ChannelFile {
   return steps.find((step) => step.from === 'publisher')!.message as unknown as ChannelFile;
 }
 
+/**
+ * The robot of setup-open.json, at the cloud link 3.16: it opens set-up on request, reports no
+ * updates of its own, and does as the cloud link's setup-open.json has it, keeping its code when
+ * set-up is open already. So the replay checks the cloud's part: what it relays, and what it gives
+ * the app of the robot's set-up.
+ */
+class OpeningRobot implements DeviceSession {
+  readonly robot: Robot;
+  /** What the cloud told it, in order. */
+  readonly heard: unknown[] = [];
+  private open = false;
+
+  constructor(
+    private readonly cloud: SimulatedCloud,
+    id: string,
+    private readonly link: string,
+  ) {
+    this.robot = new Robot(id);
+  }
+
+  hello(): HelloAnswer {
+    const hello = { ...HELLO, software: '0.10.0', link: this.link, setup: { open: this.open } };
+    return this.cloud.connectDevice(this.robot.key, hello, this);
+  }
+
+  async openSetup(): Promise<SetupAnswer> {
+    this.heard.push({ type: 'setup.open' });
+    this.open = true;
+    return { setup: { open: true } };
+  }
+
+  /** Set-up over, which closes it, and the robot on its new network: it says hello again. */
+  finish(): void {
+    this.open = false;
+    this.cloud.reportSetup(this.robot.key, { open: false });
+    this.cloud.disconnectDevice(this.robot.key);
+    expect(this.hello()).toBe('hello');
+  }
+
+  /** Its network lost: its connection ends, which the app has not read yet. */
+  lose(): void {
+    this.cloud.disconnectDevice(this.robot.key);
+  }
+}
+
 /** What a replay knows: who is who, and what the cloud made up for what the example did. */
 class Replay {
   readonly cloud: SimulatedCloud;
@@ -245,6 +291,7 @@ class Replay {
   /** The robot of an update example, if it is one. */
   updating?: UpdatingRobot;
   dropping?: DroppingRobot;
+  opening?: OpeningRobot;
 
   constructor(
     first: string,
@@ -420,6 +467,8 @@ class Replay {
         if (step.note.includes('has muted the robot') && this.dropping !== undefined) {
           this.dropping.muted = true;
         }
+        if (step.note.includes('finishes set-up')) this.opening?.finish();
+        if (step.note.includes('loses its network')) this.opening?.lose();
         continue;
       }
       const answer = steps[++index];
@@ -702,6 +751,21 @@ test('drop-in.json: a Drop In turned on, made and hung up, its record read, one 
     { type: 'conversation.end', conversation: replay.ours(first.conversation), reason: 'user' },
     { ...start(second), drop_in: { ...start(second).drop_in, conversation: expect.any(String) } },
   ]);
+});
+
+test('setup-open.json: set-up opened on a robot, asked again, finished, and a robot no longer connected', async () => {
+  const replay = await withBi();
+  const robot = new OpeningRobot(replay.cloud, BI, linkOf('setup-open', BI));
+  await replay.setUp(robot.robot, replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b'), 'Bi');
+  expect(robot.hello()).toBe('hello');
+  replay.opening = robot;
+  await replay.run(example('setup-open'), {});
+  // What the cloud relayed, as the cloud link's setup-open.json has it: the request, twice.
+  const asked = cloudLinkExample('setup-open')
+    .filter((message) => message.type === 'setup.open')
+    .map(({ type }) => ({ type }));
+  expect(robot.heard).toEqual(asked);
+  expect(asked).toHaveLength(2);
 });
 
 /** The messages of the cloud link's example `name`. */

@@ -99,7 +99,8 @@ function Routes() {
         <Stack.Screen name="homes/[id]/profiles/new" />
         <Stack.Screen name="homes/[id]/people/[memberId]" />
         <Stack.Screen name="homes/[id]/devices/new" />
-        <Stack.Screen name="homes/[id]/devices/[deviceId]" />
+        <Stack.Screen name="homes/[id]/devices/[deviceId]/index" />
+        <Stack.Screen name="homes/[id]/devices/[deviceId]/network" />
         <Stack.Screen name="homes/[id]/drop-in/index" />
         <Stack.Screen name="homes/[id]/drop-in/call" />
         <Stack.Screen name="homes/[id]/drop-in/history" />

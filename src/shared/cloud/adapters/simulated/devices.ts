@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The simulated cloud's devices (the app API, Devices), as ai-cloud's devices service and routes
 // do them: challenges, registrations, a home's devices, their names, removing one, and the
-// update requests and Drop In settings relayed to one. The devices' own side, their control
-// channels, is the simulation's: a device says when it connects, with the key it registered,
-// what it is, its updates and its Drop In setting, and answers the requests relayed to it.
+// update requests, Drop In settings and requests to open set-up relayed to one. The devices' own
+// side, their control channels, is the simulation's: a device says when it connects, with the
+// key it registered, what it is, its updates, its Drop In setting and its set-up, and answers the
+// requests relayed to it.
 import type { CloudResponse } from '../../transport';
 import {
   authenticate,
@@ -28,6 +29,7 @@ import {
   type DeviceSession,
   type DropInReport,
   type Hello,
+  type SetupReport,
   type UpdateReport,
   type UpdateRequest,
 } from './model';
@@ -38,6 +40,7 @@ import {
   verifyRegistration,
   type PublicJwk,
 } from './registration';
+import { relaySetup, setupAnswer } from './setup';
 import { isRequired, known, notice, relay, updateAnswer } from './updates';
 import { Answered, empty, json, typed, type Incoming } from './wire';
 
@@ -245,6 +248,21 @@ export async function configureDropIn(context: Context, request: Incoming, ids: 
   return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
 
+/**
+ * Ask a device to open set-up, for the owner or a member (the app API 1.19, Opening set-up),
+ * relayed as an update request: the device as its answer leaves it, whose `setup` says that set-up
+ * is open. Set-up already open, the device answers the same, so the request is idempotent, with
+ * no Idempotency-Key.
+ */
+export async function openSetup(context: Context, request: Incoming, ids: string[]) {
+  const principal = authenticate(context, request);
+  const [homeId, deviceId] = ids.map(itemId);
+  inHome(context, homeId, principal);
+  await relaySetup(context, deviceIn(context, homeId, deviceId));
+  // Read back, as after an update request: a device that left the home meanwhile is `404`.
+  return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
+}
+
 /** One of the update requests, which `read` reads from the body, for the owner or a member: the
  *  device as its answer leaves it. */
 async function askDevice(
@@ -289,6 +307,8 @@ export function connect(
   device.update = hello.update === undefined ? undefined : known(hello.update);
   device.dropIn = hello.drop_in === undefined ? undefined : { on: hello.drop_in.on };
   device.allowedClasses = [...(hello.allowed_classes ?? [])];
+  // A hello without `setup` clears it: the device no longer opens set-up on request.
+  device.setup = hello.setup?.open;
   if (isRequired(context.state, device.description)) {
     device.connected = false;
     device.session = undefined;
@@ -314,6 +334,14 @@ export function reportDropIn(context: Context, key: PublicJwk, dropIn: DropInRep
   if (device?.session !== undefined && device.dropIn !== undefined) {
     device.dropIn = { on: dropIn.on };
   }
+}
+
+/** The device reports whether set-up is open on it in a `device.changed`, whenever set-up opens
+ *  or closes (the cloud link 3.16, Opening set-up), kept while its session lasts. What a session
+ *  of 3.15 or earlier would report stays unread, as its hello's `setup` does (`setupAnswer`). */
+export function reportSetup(context: Context, key: PublicJwk, setup: SetupReport): void {
+  const device = context.state.deviceWithKey(thumbprint(key));
+  if (device?.session !== undefined) device.setup = setup.open;
 }
 
 /** The device reports the safety classes that its owner allows in a `device.changed`, in its
@@ -348,6 +376,7 @@ function deviceAnswer(context: Context, device: Device) {
   const { description } = device;
   const update = updateAnswer(context.state, device);
   const dropIn = dropInAnswer(context.state, device);
+  const setup = setupAnswer(device);
   return {
     id: device.id,
     // Absent for a device that an app of 1.4 registered, until someone names it.
@@ -361,6 +390,8 @@ function deviceAnswer(context: Context, device: Device) {
     ...(update === undefined ? {} : { update }),
     // Only while the service allows Drop In, from a device that takes them (1.17).
     ...(dropIn === undefined ? {} : { drop_in: dropIn }),
+    // Only from a device that opens set-up on request (1.19), connected or not.
+    ...(setup === undefined ? {} : { setup }),
     create_time: instant(device.createTime),
     etag: etag(device.version),
   };

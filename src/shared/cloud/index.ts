@@ -17,6 +17,8 @@ export type {
   Hello as DeviceHello,
   InstallReport,
   Release,
+  SetupAnswer,
+  SetupReport,
   UpdateAnswer,
   UpdateReport,
   UpdateRequest,
@@ -26,7 +28,11 @@ export {
   nextVersion,
   SimulatedUpdater,
 } from './adapters/simulated/updater';
-export type { DeviceCloud, SimulatedUpdaterOptions } from './adapters/simulated/updater';
+export type {
+  DeviceCloud,
+  DeviceSetUp,
+  SimulatedUpdaterOptions,
+} from './adapters/simulated/updater';
 export type { PublicJwk } from './adapters/simulated/registration';
 export type { Guest as RoomGuest, Presence as RoomPresence } from './adapters/simulated/rooms';
 export { CloudClient, SignInClient } from './client';

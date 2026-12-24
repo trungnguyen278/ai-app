@@ -40,6 +40,8 @@ export type Failure =
   | 'version'
   /** The device is in a home that is none of the person's. */
   | 'taken'
+  /** The device is not the one that the person chose to set up again. */
+  | 'other_device'
   /** The home holds as many devices as it may. */
   | 'full'
   /** The person's role does not let them add devices. */
@@ -91,6 +93,10 @@ export interface FlowDependencies {
   cloud: CloudClient;
   /** The home the device is added to. */
   home: App.Home;
+  /** The device that the person chose on its page, to give it another network: its identifier,
+   * as the cloud gives it. The flow goes on only with a session whose `info` gives it, so that
+   * the network goes to that device (set-up 2.3, How the app runs it). */
+  device?: string;
   session: SessionOptions;
   /** The app's name for a device of `kind`, for one whose own name a home cannot hold. */
   kindName: (kind: string) => string;
@@ -505,8 +511,14 @@ export class SetupFlow {
     return this.after(opened.info);
   }
 
-  /** Where the device stands, from its `info`: bound, on a network, or neither. */
+  /** Where the device stands, from its `info`: bound, on a network, or neither; or another device
+   * than the one chosen, whose session ends, leaving it in set-up. */
   private async after(info: DeviceInfo): Promise<void> {
+    const chosen = this.deps.device;
+    if (chosen !== undefined && !sameId(chosen, info.device.id)) {
+      await this.end();
+      return this.fail('other_device', true, async () => this.toCode());
+    }
     this.info = info;
     const session = this.ongoing();
     if (info.bound) {

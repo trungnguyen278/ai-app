@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A device in set-up, simulated in memory, as the robot runs set-up 2.2
+// A device in set-up, simulated in memory, as the robot runs set-up
 // (platform/protocols/setup/README.md; ai-robot, core/setup_session.py and modules/setup.py):
-// its code, its networks, its settings and its key. It reads every message of the app's as JSON
-// that every side can hold, checks it against the schema, and answers as a device would, errors
-// included. Each `connect` gives a link to it.
+// its code, its networks, its settings and its key, and set-up opened again on a device bound,
+// when the owner asks on it, and, since 2.3, when the cloud relays the request of someone in its
+// home; not by itself on a network lost, which the simulated networks never are. It reads every
+// message of the app's as JSON that every side can hold, checks it against the schema, and
+// answers as a device would, errors included. Each `connect` gives a link to it.
 import { p256 } from '@noble/curves/nist.js';
 
 import { base64url, checkedBase64url, cryptoRandom, type Random } from '@/src/shared/bytes';
@@ -13,8 +15,10 @@ import {
   SimulatedUpdater,
   type ChannelFile,
   type DeviceCloud,
+  type DeviceSetUp,
   type HelloAnswer,
   type PublicJwk,
+  type SetupAnswer,
   type SimulatedUpdaterOptions,
 } from '@/src/shared/cloud';
 import { ProtocolError, setupChecked, type Setup } from '@/src/shared/protocols';
@@ -312,18 +316,41 @@ export class SimulatedDevice {
     for (const watcher of this.watchers) watcher();
   }
 
-  /** The owner asks on the device to set it up: set-up opens, with a new code. */
+  /** The owner asks on the device to set it up: set-up opens, with a new code, which a device
+   * bound reports in its session (the cloud link 3.16, Opening set-up). */
   openSetUp(): void {
-    if (!this.setUp) {
-      this.setUp = true;
-      this.redraw();
-    }
+    if (this.opened()) this.reportSetUp();
   }
 
-  /** The owner cancels set-up on the device, or its window ends. */
+  /** The owner cancels set-up on the device, or its window ends: a device bound reports it. */
   closeSetUp(): void {
+    const was = this.setUp;
     this.setUp = false;
+    if (was) this.reportSetUp();
     this.changed();
+  }
+
+  /** Set-up opens, with a new code, unless it is open already: whether it opened. */
+  private opened(): boolean {
+    if (this.setUp) return false;
+    this.setUp = true;
+    this.redraw();
+    return true;
+  }
+
+  /** The cloud's `setup.open`, which the owner or a member asked from the app: set-up opens as
+   * when the owner asks on the device, and stays as it is if it is open already, with its code;
+   * the answer, a `device.changed`, carries it (the cloud link 3.16, Opening set-up). */
+  private async openAsked(): Promise<SetupAnswer> {
+    this.opened();
+    return { setup: { open: this.setUp } };
+  }
+
+  /** Set-up opened or closed, which the device tells its server in a `device.changed`: the
+   * server hears it in the device's session alone. */
+  private reportSetUp(): void {
+    if (this.server === null) return;
+    this.reach(this.server)?.reportSetup(this.jwk(), { open: this.setUp });
   }
 
   /** The code it shows now, and its discriminator: a new one after each attempt. */
@@ -460,11 +487,20 @@ export class SimulatedDevice {
     this.changed();
   }
 
-  /** It connects to `server`, and says hello: with its updates, if it updates itself. */
+  /** It connects to `server`, and says hello: with its updates, if it updates itself, and its
+   * set-up, which it opens on request (the cloud link 3.16, Opening set-up). */
   private hello(server: DeviceServer): HelloAnswer {
     const { kind, model, software } = this.identity;
+    const isOpen = () => this.setUp;
+    const setup: DeviceSetUp = {
+      get open() {
+        return isOpen();
+      },
+      openSetup: () => this.openAsked(),
+    };
     if (this.updatesWith === undefined) {
-      return server.connectDevice(this.jwk(), { kind, model, software, link: SIMULATED_LINK }, {});
+      const hello = { kind, model, software, link: SIMULATED_LINK, setup: { open: this.setUp } };
+      return server.connectDevice(this.jwk(), hello, { openSetup: setup.openSetup });
     }
     this.updater?.stop();
     const updater = new SimulatedUpdater({
@@ -473,6 +509,7 @@ export class SimulatedDevice {
       key: this.jwk(),
       device: { kind, model, software },
       onGone: () => this.gone(updater),
+      setup,
     });
     this.updater = updater;
     updater.subscribe(() => this.changed());

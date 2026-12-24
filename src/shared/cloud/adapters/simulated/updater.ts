@@ -3,8 +3,8 @@
 // requests and Update required; the update channels): what it reports, the releases that it
 // chooses from its channel's file, the update requests that it answers, and its installs, which
 // take a step at a time; its Drop In setting, which the cloud relays alike, and the Drop Ins that
-// it takes and ends (3.15, Drop In). The studio's simulated devices update so, and tests drive
-// one.
+// it takes and ends (3.15, Drop In); and its set-up, which it reports, and which the cloud asks it
+// to open (3.16, Opening set-up). The studio's simulated devices update so, and tests drive one.
 import { choose, compareVersions, readVersion } from './updates';
 import type { HelloAnswer } from './devices';
 import type {
@@ -17,6 +17,8 @@ import type {
   DropInStart,
   Hello,
   InstallReport,
+  SetupAnswer,
+  SetupReport,
   UpdateAnswer,
   UpdateReport,
   UpdateRequest,
@@ -30,6 +32,7 @@ export interface DeviceCloud {
   reportUpdate(key: PublicJwk, update: UpdateReport): void;
   reportDropIn(key: PublicJwk, dropIn: DropInReport): void;
   reportAllowedClasses(key: PublicJwk, classes: string[]): void;
+  reportSetup(key: PublicJwk, setup: SetupReport): void;
   endConversation(key: PublicJwk, conversation: string, reason: string): void;
   channelFile(channel: string): ChannelFile | undefined;
 }
@@ -47,11 +50,22 @@ export interface SimulatedUpdaterOptions {
   schedule?: (seconds: number, act: () => void) => () => void;
   /** Its session ended for good: the cloud revoked it, or knows it no more. */
   onGone?: () => void;
+  /** Its set-up, if it opens set-up on request: its hello carries it, and the cloud's
+   *  `setup.open` reaches it. */
+  setup?: DeviceSetUp;
 }
 
-// The version of the cloud link that the simulated devices speak: 3.15, which carries the update
-// requests and notices, since 3.9, and Drop In, since 3.15 (ai-platform, protocols/cloud).
-export const LINK = '3.15';
+/** A device's set-up, as its session on the cloud link carries it (3.16, Opening set-up):
+ *  whether it is open, and the cloud's request to open it, which the device answers. */
+export interface DeviceSetUp {
+  readonly open: boolean;
+  openSetup(): Promise<SetupAnswer>;
+}
+
+// The version of the cloud link that the simulated devices speak: 3.16, which carries the update
+// requests and notices, since 3.9, Drop In, since 3.15, and opening set-up, since 3.16
+// (ai-platform, protocols/cloud).
+export const LINK = '3.16';
 // The safety classes that a device's owner may allow (the cloud link, Capabilities; SEC-8): it
 // takes a Drop In only while `privacy` is allowed.
 const INFORMATIONAL = 'informational';
@@ -90,6 +104,7 @@ export class SimulatedUpdater implements DeviceSession {
   private readonly step: number;
   private readonly schedule: (seconds: number, act: () => void) => () => void;
   private readonly onGone: () => void;
+  private readonly setup: DeviceSetUp | undefined;
   private readonly watchers = new Set<() => void>();
   /** Its session: open, refused with `update_required`, ended for good, or not begun. */
   private link: 'open' | 'refused' | 'gone' | 'none' = 'none';
@@ -128,6 +143,10 @@ export class SimulatedUpdater implements DeviceSession {
     this.step = options.step;
     this.schedule = options.schedule ?? later;
     this.onGone = options.onGone ?? (() => {});
+    const { setup } = options;
+    this.setup = setup;
+    // A device that does not open set-up on request has no answer to `setup.open`.
+    if (setup !== undefined) this.openSetup = () => setup.openSetup();
   }
 
   /** The software that it runs. */
@@ -224,6 +243,8 @@ export class SimulatedUpdater implements DeviceSession {
 
   // Its session (DeviceSession).
 
+  openSetup?: () => Promise<SetupAnswer>;
+
   async answer(request: UpdateRequest): Promise<UpdateAnswer> {
     const answer = this.decide(request);
     this.tick(false);
@@ -303,6 +324,7 @@ export class SimulatedUpdater implements DeviceSession {
         update: this.report(),
         drop_in: { on: this.dropIn },
         allowed_classes: this.classes(),
+        ...(this.setup === undefined ? {} : { setup: { open: this.setup.open } }),
       },
       this,
     );

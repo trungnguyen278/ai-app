@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The values that set-up 2.2 fixes (platform/protocols/setup/README.md), written here once.
+// The values that set-up 2.4 fixes (platform/protocols/setup/README.md), written here once.
 
 /** The version the app speaks, in its `hello`. */
-export const PROTOCOL = '2.2';
+export const PROTOCOL = '2.4';
 
 /** The major version of `version`, such as `2` for `2.0`: two sides speak if theirs match. */
 export function major(version: string): string {
