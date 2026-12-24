@@ -48,8 +48,8 @@ export type Failure =
   | 'interrupted'
   /** The device sent or answered what set-up does not allow. */
   | 'broken'
-  /** The phone's own Bluetooth failed: it did not start, or did not look for devices. The device
-   * has no part in it. */
+  /** The phone's own Bluetooth failed: it did not start, did not say whether the app may use it,
+   * did not ask the person for it, or did not look for devices. The device has no part in it. */
   | 'radio'
   /** The cloud could not be asked: `error` says why. */
   | 'cloud';
