@@ -125,6 +125,8 @@ function arriving() {
       reportUpdate: (key, update) => later.cloud?.reportUpdate(key, update),
       reportDropIn: (key, dropIn) => later.cloud?.reportDropIn(key, dropIn),
       reportAllowedClasses: (key, classes) => later.cloud?.reportAllowedClasses(key, classes),
+      endConversation: (key, conversation, reason) =>
+        later.cloud?.endConversation(key, conversation, reason),
       channelFile: (channel) => later.cloud?.channelFile(channel),
       publishChannel: (file) => later.cloud?.publishChannel(file),
       setLowest: (kind, model, software) => later.cloud?.setLowest(kind, model, software),

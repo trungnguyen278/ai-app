@@ -2,8 +2,9 @@
 // A simulated device's side of its updates (the cloud link, Updates, Update notices, Update
 // requests and Update required; the update channels): what it reports, the releases that it
 // chooses from its channel's file, the update requests that it answers, and its installs, which
-// take a step at a time; and its Drop In setting, which the cloud relays alike (3.15, Drop In).
-// The studio's simulated devices update so, and tests drive one.
+// take a step at a time; its Drop In setting, which the cloud relays alike, and the Drop Ins that
+// it takes and ends (3.15, Drop In). The studio's simulated devices update so, and tests drive
+// one.
 import { choose, compareVersions, readVersion } from './updates';
 import type { HelloAnswer } from './devices';
 import type {
@@ -11,7 +12,9 @@ import type {
   Description,
   DeviceSession,
   DropInAnswer,
+  DropInJoin,
   DropInReport,
+  DropInStart,
   Hello,
   InstallReport,
   UpdateAnswer,
@@ -27,6 +30,7 @@ export interface DeviceCloud {
   reportUpdate(key: PublicJwk, update: UpdateReport): void;
   reportDropIn(key: PublicJwk, dropIn: DropInReport): void;
   reportAllowedClasses(key: PublicJwk, classes: string[]): void;
+  endConversation(key: PublicJwk, conversation: string, reason: string): void;
   channelFile(channel: string): ChannelFile | undefined;
 }
 
@@ -52,6 +56,11 @@ export const LINK = '3.15';
 // takes a Drop In only while `privacy` is allowed.
 const INFORMATIONAL = 'informational';
 const PRIVACY = 'privacy';
+// How a device refuses a Drop In, and why it ends one (the cloud link 3.15, Drop In: Its end).
+const NOT_ALLOWED = 'not_allowed';
+const BUSY = 'busy';
+const USER = 'user';
+const MUTED = 'muted';
 // The channels that they can follow, `stable` first, their default (the app API, Updating a
 // device: `channel`).
 const CHANNELS = ['stable', 'beta'];
@@ -105,6 +114,11 @@ export class SimulatedUpdater implements DeviceSession {
   dropIn = false;
   /** Whether its owner allows its `privacy` class, which a Drop In needs too. */
   privacy = true;
+  /** Whether its microphone is muted: it refuses a Drop In then, and muting ends one. */
+  muted = false;
+  /** The Drop In under way on it, with the name of the person who listens, which its sign
+   *  shows. */
+  dropInFrom: { conversation: string; name: string } | undefined;
 
   constructor(options: SimulatedUpdaterOptions) {
     this.cloud = options.cloud;
@@ -174,14 +188,30 @@ export class SimulatedUpdater implements DeviceSession {
    *  them (the cloud link 3.15, Drop In): it tells the cloud in its session. */
   turnOffDropIn(): void {
     this.dropIn = false;
+    this.endDropIn(NOT_ALLOWED);
     if (this.link === 'open') this.cloud.reportDropIn(this.key, { on: false });
     this.changed();
   }
 
-  /** Its owner allows its `privacy` class, or no longer: it tells the cloud in its session. */
+  /** Its owner allows its `privacy` class, or no longer, which ends a Drop In under way: it tells
+   *  the cloud in its session. */
   setPrivacy(allowed: boolean): void {
     this.privacy = allowed;
+    if (!allowed) this.endDropIn(NOT_ALLOWED);
     if (this.link === 'open') this.cloud.reportAllowedClasses(this.key, this.classes());
+    this.changed();
+  }
+
+  /** Someone at the device mutes its microphone, which ends a Drop In under way, or unmutes it. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted) this.endDropIn(MUTED);
+    this.changed();
+  }
+
+  /** Someone at the device touches it to end the Drop In under way. */
+  hangUp(): void {
+    this.endDropIn(USER);
     this.changed();
   }
 
@@ -202,8 +232,26 @@ export class SimulatedUpdater implements DeviceSession {
 
   async configureDropIn(on: boolean): Promise<DropInAnswer> {
     this.dropIn = on;
+    if (!on) this.endDropIn(NOT_ALLOWED);
     this.changed();
     return { drop_in: { on } };
+  }
+
+  /** It decides, whatever the cloud says: it refuses while its setting or its `privacy` class is
+   *  off, or it is muted, without telling them apart, and while it is in a conversation. It joins
+   *  the room at once, chimes and shows who listens. */
+  async startDropIn(start: DropInStart): Promise<DropInJoin> {
+    if (!this.dropIn || !this.privacy || this.muted) return { error: NOT_ALLOWED };
+    if (this.busy || this.dropInFrom !== undefined) return { error: BUSY };
+    this.dropInFrom = { conversation: start.conversation, name: start.name };
+    this.changed();
+    return { joined: true };
+  }
+
+  endConversation(conversation: string): void {
+    if (this.dropInFrom?.conversation !== conversation) return;
+    this.dropInFrom = undefined;
+    this.changed();
   }
 
   notice(channel: string, version: string): void {
@@ -280,6 +328,14 @@ export class SimulatedUpdater implements DeviceSession {
 
   private changed(): void {
     for (const watcher of this.watchers) watcher();
+  }
+
+  /** It ends its Drop In under way, if any, with `reason`: in its session, if it is open. */
+  private endDropIn(reason: string): void {
+    const { dropInFrom } = this;
+    if (dropInFrom === undefined) return;
+    this.dropInFrom = undefined;
+    if (this.link === 'open') this.cloud.endConversation(this.key, dropInFrom.conversation, reason);
   }
 
   // The update requests (the cloud link, Update requests).

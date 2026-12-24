@@ -3,9 +3,12 @@
 // hello, a channel's file, and the device's side of its session, which notes what it hears.
 import type {
   ChannelFile,
+  SimulatedSettings,
   DeviceHello,
   DeviceSession,
   DropInAnswer,
+  DropInJoin,
+  DropInStart,
   UpdateAnswer,
   UpdateRequest,
 } from '@/src/shared/cloud';
@@ -31,7 +34,8 @@ export function stable(
 }
 
 /** The device's side of its session: it notes what the cloud tells it and asks of it, and
- *  answers as `reply` does, and its Drop In setting as `dropInReply` does. */
+ *  answers as `reply` does, its Drop In setting as `dropInReply` does, and a Drop In's start
+ *  as `joinReply` does, which joins. */
 export class Session implements DeviceSession {
   readonly asked: UpdateRequest[] = [];
   readonly notices: [string, string][] = [];
@@ -39,6 +43,9 @@ export class Session implements DeviceSession {
   reply: (request: UpdateRequest) => Promise<UpdateAnswer> = async () => ({ update: UPDATE });
   readonly dropIns: boolean[] = [];
   dropInReply: (on: boolean) => Promise<DropInAnswer> = async (on) => ({ drop_in: { on } });
+  readonly starts: DropInStart[] = [];
+  readonly ends: [string, string][] = [];
+  joinReply: (start: DropInStart) => Promise<DropInJoin> = async () => ({ joined: true });
 
   answer(request: UpdateRequest): Promise<UpdateAnswer> {
     this.asked.push(request);
@@ -48,6 +55,15 @@ export class Session implements DeviceSession {
   configureDropIn(on: boolean): Promise<DropInAnswer> {
     this.dropIns.push(on);
     return this.dropInReply(on);
+  }
+
+  startDropIn(start: DropInStart): Promise<DropInJoin> {
+    this.starts.push(start);
+    return this.joinReply(start);
+  }
+
+  endConversation(conversation: string, reason: string): void {
+    this.ends.push([conversation, reason]);
   }
 
   notice(channel: string, version: string): void {
@@ -60,9 +76,12 @@ export class Session implements DeviceSession {
 }
 
 /** A cloud where Linh owns a home, Minh is a member of it, and her robot is registered in it,
- *  which has not said hello yet. */
-export async function withRobot(sleep?: (seconds: number, signal?: AbortSignal) => Promise<void>) {
-  const sim = setUp({}, sleep === undefined ? {} : { sleep });
+ *  which has not said hello yet; with `settings` of its own, if any. */
+export async function withRobot(
+  sleep?: (seconds: number, signal?: AbortSignal) => Promise<void>,
+  settings: Partial<SimulatedSettings> = {},
+) {
+  const sim = setUp(settings, sleep === undefined ? {} : { sleep });
   const linh = await sim.signIn('Linh');
   const minh = await sim.signIn('Minh');
   const home = (await sim.createHome(linh.access)).body.id as string;

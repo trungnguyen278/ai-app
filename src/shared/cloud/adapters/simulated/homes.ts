@@ -26,6 +26,7 @@ import {
   trimmed,
   trimmedIfGiven,
   uuid,
+  type Device,
   type Home,
   type Invitation,
   type Member,
@@ -445,6 +446,15 @@ export function inHome(context: Context, homeId: string, principal: Principal): 
     throw problem(404, "no such home among the account's");
   }
   return { home, member };
+}
+
+/** The device in the home: 404 if it is not there. */
+export function deviceIn(context: Context, homeId: string, deviceId: string): Device {
+  const device = context.state.devices.get(deviceId);
+  if (device === undefined || device.homeId !== homeId) {
+    throw problem(404, 'no such device in the home');
+  }
+  return device;
 }
 
 function memberIn(context: Context, homeId: string, memberId: string): Member {

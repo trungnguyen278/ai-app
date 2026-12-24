@@ -16,8 +16,8 @@ import {
   pageRequest,
   type Context,
 } from './context';
-import { dropInAnswer, relayDropIn } from './dropins';
-import { checkMayManage, checkOwner, inHome, itemId } from './homes';
+import { deviceEnded, dropInAnswer, relayDropIn } from './dropins';
+import { checkMayManage, checkOwner, deviceIn, inHome, itemId } from './homes';
 import {
   etag,
   instant,
@@ -39,7 +39,7 @@ import {
   type PublicJwk,
 } from './registration';
 import { isRequired, known, notice, relay, updateAnswer } from './updates';
-import { Answered, empty, json, problem, typed, type Incoming } from './wire';
+import { Answered, empty, json, typed, type Incoming } from './wire';
 
 // Adding a device.
 
@@ -326,6 +326,17 @@ export function reportAllowedClasses(context: Context, key: PublicJwk, classes: 
   if (device?.session !== undefined) device.allowedClasses = [...classes];
 }
 
+/** The device ends a Drop In under way on it (the cloud link 3.15, Drop In: Its end). */
+export function endConversation(
+  context: Context,
+  key: PublicJwk,
+  conversation: string,
+  reason: string,
+): void {
+  const device = context.state.deviceWithKey(thumbprint(key));
+  if (device?.session !== undefined) deviceEnded(context.state, device.id, conversation, reason);
+}
+
 /** The device's control channel closes, as when it stops. */
 export function disconnect(context: Context, key: PublicJwk): void {
   const device = context.state.deviceWithKey(thumbprint(key));
@@ -335,14 +346,6 @@ export function disconnect(context: Context, key: PublicJwk): void {
 }
 
 // Helpers.
-
-function deviceIn(context: Context, homeId: string, deviceId: string): Device {
-  const device = context.state.devices.get(deviceId);
-  if (device === undefined || device.homeId !== homeId) {
-    throw problem(404, 'no such device in the home');
-  }
-  return device;
-}
 
 function deviceAnswer(context: Context, device: Device) {
   const { description } = device;

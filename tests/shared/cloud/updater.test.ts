@@ -2,11 +2,12 @@
 // The simulated device's side of its updates keeps to the cloud link 3.9 (Update notices,
 // Update requests and Update required) and the update channels (Choosing a release, Changing
 // channel), with the simulated cloud: what it reports, how it installs, step by step, what it
-// answers to each request, and what it does when the cloud requires an update.
+// answers to each request, and what it does when the cloud requires an update; and the Drop Ins
+// that it takes and ends (the cloud link 3.15, Drop In).
 import { nextVersion, SimulatedUpdater } from '@/src/shared/cloud';
 
 import { type Body } from './simulated';
-import { stable, withRobot } from './updating';
+import { ID, stable, withRobot } from './updating';
 
 /** A clock of the tests' own: what the device schedules runs when the test says. */
 class Clock {
@@ -395,4 +396,121 @@ test('the studio publishes the next minor version, a pre-release on a channel bu
   expect(nextVersion(['0.8.0', 'dev', '0.9.0-beta.2', '0.6.3'], 'stable')).toBe('0.10.0');
   expect(nextVersion(['0.8.0', '0.9.0-beta.2'], 'beta')).toBe('0.10.0-beta.1');
   expect(nextVersion(['1.2.3'], 'stable')).toBe('1.3.0');
+});
+
+describe('its Drop Ins (the cloud link 3.15, Drop In)', () => {
+  const NOT_ALLOWED = '/app/v1/problems/drop_in_not_allowed';
+  const BUSY = '/app/v1/problems/device_busy';
+
+  /** Linh's robot, its Drop In setting on, and Linh dropping in on it, as the app asks. */
+  async function withDropping() {
+    const sim = await withUpdater();
+    await sim.updater.configureDropIn(true);
+    expect(sim.updater.connect()).toBe('hello');
+    const base = `/app/v1/homes/${sim.home}/drop-ins`;
+    return {
+      ...sim,
+      start: () =>
+        sim.send('POST', base, {
+          token: sim.linh.access,
+          json: { device_id: ID },
+          headers: { 'idempotency-key': `"${sim.newKey()}"` },
+        }),
+      /** Why the Drop In `id` ended, as Linh reads its record. */
+      reasonOf: async (id: unknown) =>
+        (await sim.send('GET', `${base}/${id}`, { token: sim.linh.access })).body.end_reason,
+    };
+  }
+
+  type Dropping = Awaited<ReturnType<typeof withDropping>>;
+  const problem = (answer: { status: number; body: Body }) => [answer.status, answer.body.type];
+
+  /** Linh drops in, and the device shows her. */
+  async function dropIn(sim: Dropping) {
+    const started = await sim.start();
+    expect(started.status).toBe(201);
+    expect(sim.updater.dropInFrom).toEqual({ conversation: started.body.id, name: 'Linh' });
+    return started.body.id;
+  }
+
+  test('it takes one and shows who listens, and ends it when someone at it touches it', async () => {
+    const sim = await withDropping();
+    const id = await dropIn(sim);
+    // The studio's screen shows each change.
+    let changes = 0;
+    sim.updater.subscribe(() => (changes += 1));
+    // One at a time.
+    expect(problem(await sim.start())).toEqual([409, BUSY]);
+    sim.updater.hangUp();
+    expect(sim.updater.dropInFrom).toBeUndefined();
+    expect(changes).toBe(1);
+    expect(await sim.reasonOf(id)).toBe('user');
+    // In another conversation, it is busy too.
+    sim.updater.setBusy(true);
+    expect(problem(await sim.start())).toEqual([409, BUSY]);
+    expect(sim.updater.dropInFrom).toBeUndefined();
+    sim.updater.setBusy(false);
+    await dropIn(sim);
+  });
+
+  test('muting its microphone ends one, and it refuses one while muted', async () => {
+    const sim = await withDropping();
+    const id = await dropIn(sim);
+    let changes = 0;
+    sim.updater.subscribe(() => (changes += 1));
+    sim.updater.setMuted(true);
+    expect(sim.updater.dropInFrom).toBeUndefined();
+    expect(sim.updater.muted).toBe(true);
+    expect(changes).toBe(1);
+    expect(await sim.reasonOf(id)).toBe('muted');
+    expect(problem(await sim.start())).toEqual([409, NOT_ALLOWED]);
+    sim.updater.setMuted(false);
+    await dropIn(sim);
+  });
+
+  test('turning its setting or its privacy class off ends one, which it refuses then', async () => {
+    // The cloud hears of the setting and of the class, and refuses the next itself; asked to turn
+    // the setting off, the device does, and refuses it.
+    for (const off of [
+      (sim: Dropping) => sim.updater.turnOffDropIn(),
+      (sim: Dropping) => sim.updater.setPrivacy(false),
+      (sim: Dropping) => void sim.updater.configureDropIn(false),
+    ]) {
+      const sim = await withDropping();
+      const id = await dropIn(sim);
+      off(sim);
+      expect(sim.updater.dropInFrom).toBeUndefined();
+      expect(await sim.reasonOf(id)).toBe('not_allowed');
+      expect(problem(await sim.start())).toEqual([409, NOT_ALLOWED]);
+      expect(sim.updater.dropInFrom).toBeUndefined();
+    }
+    // Its privacy class allowed again, it takes one again.
+    const sim = await withDropping();
+    sim.updater.setPrivacy(false);
+    sim.updater.setPrivacy(true);
+    await dropIn(sim);
+  });
+
+  test("the cloud's end of one ends it on the device; another conversation's leaves it", async () => {
+    const sim = await withDropping();
+    const id = await dropIn(sim);
+    sim.updater.endConversation('another');
+    expect(sim.updater.dropInFrom).toEqual({ conversation: id, name: 'Linh' });
+    const ended = await sim.send('POST', `/app/v1/homes/${sim.home}/drop-ins/${id}:end`, {
+      token: sim.linh.access,
+    });
+    expect(ended.status).toBe(200);
+    expect(sim.updater.dropInFrom).toBeUndefined();
+    expect(await sim.reasonOf(id)).toBe('user');
+  });
+
+  test('removed, it hears the end of one before its session ends', async () => {
+    const sim = await withDropping();
+    const id = await dropIn(sim);
+    const removed = await sim.send('DELETE', sim.path, { token: sim.linh.access });
+    expect(removed.status).toBe(204);
+    expect(sim.updater.dropInFrom).toBeUndefined();
+    expect(sim.gone()).toBe(1);
+    expect(await sim.reasonOf(id)).toBe('not_allowed');
+  });
 });

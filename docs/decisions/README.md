@@ -19,3 +19,4 @@ Each significant decision is a short file: context, decision, alternatives consi
 | [0009](0009-the-phone-offline.md) | The phone offline: one strip across the app, and no change held for later | Accepted | 2026-12-10 |
 | [0010](0010-drop-in-setting-and-the-phone-lock.md) | A device's Drop In setting, behind the phone's lock | Accepted (delegated) | 2026-12-23 |
 | [0011](0011-the-links-a-build-claims.md) | The links a build claims: one setting for each build, one file for the paths | Accepted (delegated) | 2026-12-23 |
+| [0012](0012-dropping-in-from-the-app.md) | Dropping in from the app: where it starts, a call that lasts while its screen shows, LiveKit behind a port | Accepted (delegated) | 2026-12-24 |

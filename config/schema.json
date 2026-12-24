@@ -235,6 +235,8 @@
             "devices_per_home",
             "device_answer_timeout",
             "drop_in_service",
+            "media",
+            "drop_in_retention",
             "nonce_rate",
             "invitation_rate",
             "challenge_rate"
@@ -290,6 +292,13 @@
               "$ref": "#/$defs/seconds"
             },
             "drop_in_service": { "type": "boolean" },
+            "media": {
+              "description": "As the app API's $defs/drop_in, media.livekit.url",
+              "type": "string",
+              "pattern": "^wss?://",
+              "maxLength": 2048
+            },
+            "drop_in_retention": { "$ref": "#/$defs/seconds" },
             "nonce_rate": { "$ref": "#/$defs/rate" },
             "invitation_rate": { "$ref": "#/$defs/rate" },
             "challenge_rate": { "$ref": "#/$defs/rate" }

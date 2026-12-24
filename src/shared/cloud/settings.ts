@@ -35,6 +35,10 @@ export interface SimulatedSettings {
   device_answer_timeout: number;
   /** The service's Drop In switch as the simulated cloud starts (the app API 1.17). */
   drop_in_service: boolean;
+  /** The media server that the simulated Drop Ins' rooms are on, which their answers give. */
+  media: string;
+  /** Seconds the simulated cloud keeps the record of a Drop In after it began. */
+  drop_in_retention: number;
   nonce_rate: Rate;
   invitation_rate: Rate;
   challenge_rate: Rate;

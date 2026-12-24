@@ -23,6 +23,7 @@ export const READS = {
   members: /\/members$/,
   invitations: /\/invitations$/,
   devices: /\/devices$/,
+  dropIns: /\/drop-ins$/,
 };
 
 export type Read = keyof typeof READS;

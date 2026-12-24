@@ -7,6 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useMemo, useState } from 'react';
 
 import { AccountProvider, useSession } from '@/src/account';
+import { CallProvider, mediaFor } from '@/src/dropins';
 import { radioFor, RadioProvider } from '@/src/setup';
 import { CatalogProvider, phoneCatalog } from '@/src/shared/catalog';
 import { cloudTransport } from '@/src/shared/cloud';
@@ -23,7 +24,7 @@ if (!isRunningInExpoGo()) {
 
 /**
  * The app's root: every screen gets the cloud's cache, the session, the radio that finds devices
- * in set-up, the texts of the phone's languages, the theme, and the strip that says that the
+ * in set-up, the person's Drop In and the media it goes through, the texts of the phone's languages, the theme, and the strip that says that the
  * phone is offline (ADR-0009). The radio's simulated devices reach the cloud the session talks
  * to, when it is the simulated one.
  */
@@ -35,6 +36,7 @@ export default function RootLayout() {
     const { setup, cloud } = runtimeSettings();
     return radioFor(setup, transport, cloud);
   });
+  const [media] = useState(() => mediaFor(transport));
   const [loaded, failed] = useFonts(FONT_FILES);
   useEffect(() => {
     if (failed !== null) {
@@ -49,13 +51,15 @@ export default function RootLayout() {
     <QueryClientProvider client={queries}>
       <AccountProvider transport={transport}>
         <RadioProvider radio={radio}>
-          <CatalogProvider catalog={catalog}>
-            <DesignProvider>
-              <OfflineStrip settings={runtimeSettings().offline_notice}>
-                <Routes />
-              </OfflineStrip>
-            </DesignProvider>
-          </CatalogProvider>
+          <CallProvider media={media}>
+            <CatalogProvider catalog={catalog}>
+              <DesignProvider>
+                <OfflineStrip settings={runtimeSettings().offline_notice}>
+                  <Routes />
+                </OfflineStrip>
+              </DesignProvider>
+            </CatalogProvider>
+          </CallProvider>
         </RadioProvider>
       </AccountProvider>
     </QueryClientProvider>
@@ -96,6 +100,9 @@ function Routes() {
         <Stack.Screen name="homes/[id]/people/[memberId]" />
         <Stack.Screen name="homes/[id]/devices/new" />
         <Stack.Screen name="homes/[id]/devices/[deviceId]" />
+        <Stack.Screen name="homes/[id]/drop-in/index" />
+        <Stack.Screen name="homes/[id]/drop-in/call" />
+        <Stack.Screen name="homes/[id]/drop-in/history" />
         <Stack.Screen name="account" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn} redirectTo="index">

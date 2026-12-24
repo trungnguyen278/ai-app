@@ -87,6 +87,8 @@ export interface Settings {
       devices_per_home: number;
       device_answer_timeout: number;
       drop_in_service: boolean;
+      media: string;
+      drop_in_retention: number;
       nonce_rate: { limit: number; period: number };
       invitation_rate: { limit: number; period: number };
       challenge_rate: { limit: number; period: number };
@@ -240,14 +242,15 @@ export function catalogLanguages(directory = LOCALES_DIR): string[] {
 
 /**
  * The catalogs' messages that the phone's own system shows, by the key that the platform reads
- * them under: what iOS asks before the camera opens. They are plain text, which the catalogs'
- * tests keep free of MF2's syntax, since the system shows them as they are written.
+ * them under: what iOS asks before the camera or the microphone opens. They are plain text, which
+ * the catalogs' tests keep free of MF2's syntax, since the system shows them as they are written.
  */
 export const NATIVE_MESSAGES = {
   NSCameraUsageDescription: 'native.camera',
   NSBluetoothAlwaysUsageDescription: 'native.bluetooth',
   NSLocalNetworkUsageDescription: 'native.local_network',
   NSFaceIDUsageDescription: 'native.face_id',
+  NSMicrophoneUsageDescription: 'native.microphone',
 } as const;
 
 type NativeKey = keyof typeof NATIVE_MESSAGES;
@@ -416,7 +419,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     version,
     // The app follows the phone's light or dark appearance (ADR-0003).
     userInterfaceStyle: 'automatic',
-    android: { package: app.android_package, ...links?.android },
+    android: {
+      package: app.android_package,
+      ...links?.android,
+      // What LiveKit's and WebRTC's manifests ask for and the app never uses, removed from the
+      // merged manifest (Expo's guide to permissions, android.blockedPermissions), as CI checks on
+      // the built app (scripts/android-permissions.mjs):
+      // - to draw over other apps, which a call with sound alone never does (a debug build keeps
+      //   it: Expo's template asks for it again in its debug manifest, out of this one's reach);
+      // - a wake lock, which nothing takes: the call screen stays lit through expo-keep-awake's
+      //   window flag, `FLAG_KEEP_SCREEN_ON`, which needs no permission;
+      // - a foreground service, which only WebRTC's screen sharing starts, and the app shares no
+      //   screen: it holds no call in the background (ADR-0012, decision 3).
+      blockedPermissions: [
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.WAKE_LOCK',
+        'android.permission.FOREGROUND_SERVICE',
+      ],
+    },
     ios: {
       bundleIdentifier: app.ios_bundle_identifier,
       ...links?.ios,
@@ -439,13 +459,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // phone's lock needs (below): it writes the same, since Expo runs the plugins' mods in
       // reverse, and the first that names a key writes it last.
       ['expo-secure-store', { faceIDPermission: reason('NSFaceIDUsageDescription') }],
-      // The camera reads QR codes, and records nothing: no microphone on either platform. iOS's
-      // reason is English's, which each language's `locales` replaces.
+      // The camera reads QR codes, and records nothing: it asks for no microphone on Android. On
+      // iOS, its `false` would delete the microphone's reason, which a Drop In needs (below), so
+      // it writes the same. iOS's reasons are English's, which each language's `locales` replaces.
       [
         'expo-camera',
         {
           cameraPermission: reason('NSCameraUsageDescription'),
-          microphonePermission: false,
+          microphonePermission: reason('NSMicrophoneUsageDescription'),
           recordAudioAndroid: false,
         },
       ],
@@ -463,6 +484,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // The phone's own lock before a sensitive action, as turning Drop In on (ADR-0025): Face ID
       // on an iPhone that has it, which iOS asks a reason for, and the passcode otherwise.
       ['expo-local-authentication', { faceIDPermission: reason('NSFaceIDUsageDescription') }],
+      // A Drop In's sound, through LiveKit, as its Expo plugin's README sets it up: the audio
+      // session for calls on Android (`audioType` `communication`, its default), and WebRTC's
+      // permissions, among them the microphone, whose reason iOS asks (ADR-0012).
+      '@livekit/react-native-expo-plugin',
+      [
+        '@config-plugins/react-native-webrtc',
+        {
+          cameraPermission: reason('NSCameraUsageDescription'),
+          microphonePermission: reason('NSMicrophoneUsageDescription'),
+        },
+      ],
     ],
     extra: { ...config.extra, settings: runtimeSettings(settings) },
     experiments: { typedRoutes: true },

@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** accepted in [ADR-0002](decisions/0002-architecture.md) (the shape), on [ADR-0001](decisions/0001-platforms-and-framework.md) (the framework). Its skeleton is built: the routes, the catalogs and the foundation of the design system in `shared`, and the `studio`. So are the client of the app API, a home's devices included, with its simulated cloud, in `shared/cloud`; the cloud's cache, in `shared/queries`; `account`: signing in with the development provider, the session, and the person's account; and the first of `homes`: the main screen, which is one home and its people; creating a home; inviting people with a link or its QR code, and the invitations not yet used; adding profiles; joining a home from a link, a pasted one, or a QR code read with `shared/scanner`; and each person's page, to rename them, make them an admin or a member, or remove them, or to leave; and the first of `devices`: a home's devices on its screen, online, offline, updating or needing an update, and each device's page, to rename it or remove it from the home, to follow and control its software updates, and to turn its Drop In on or off, behind the phone's lock (`shared/lock`).
+> **Status:** accepted in [ADR-0002](decisions/0002-architecture.md) (the shape), on [ADR-0001](decisions/0001-platforms-and-framework.md) (the framework). Its skeleton is built: the routes, the catalogs and the foundation of the design system in `shared`, and the `studio`. So are the client of the app API, a home's devices included, with its simulated cloud, in `shared/cloud`; the cloud's cache, in `shared/queries`; `account`: signing in with the development provider, the session, and the person's account; and the first of `homes`: the main screen, which is one home and its people; creating a home; inviting people with a link or its QR code, and the invitations not yet used; adding profiles; joining a home from a link, a pasted one, or a QR code read with `shared/scanner`; and each person's page, to rename them, make them an admin or a member, or remove them, or to leave; and the first of `devices`: a home's devices on its screen, online, offline, updating or needing an update, and each device's page, to rename it or remove it from the home, to follow and control its software updates, and to turn its Drop In on or off, behind the phone's lock (`shared/lock`); and `dropins`: dropping in on a device from a home's screen, the call with mute and hang-up, and the home's records ([ADR-0012](decisions/0012-dropping-in-from-the-app.md)).
 
 The app is how an owner reaches their devices and their home. It sets a device up, signs in to ai-cloud, manages homes and their people, changes settings and controls devices. One person builds it, for Android first and iOS from the same code (ADR-0001), and it serves every kind of device the project makes.
 
@@ -41,6 +41,7 @@ The app is how an owner reaches their devices and their home. It sets a device u
 | `account` | Signing in to ai-cloud, the session, the owner's profile |
 | `homes` | Homes, their members and profiles, invitations ([ai-platform ADR-0005](https://github.com/trungnguyen278/ai-platform/blob/main/docs/decisions/0005-homes.md)) |
 | `devices` | A home's devices: their kind, model, state, health and updates, their Drop In setting ([ADR-0010](decisions/0010-drop-in-setting-and-the-phone-lock.md)), and what each declares |
+| `dropins` | Dropping in on a device: where one starts, the microphone, the call and its end, through the media port (LiveKit's rooms, the simulated cloud's, or none), and the home's records, on a page of their own ([ADR-0012](decisions/0012-dropping-in-from-the-app.md)) |
 | `settings` | A device's settings: through the cloud, or near the device for those the cloud cannot change |
 | `control` | Driving a device's capabilities, within their safety classes |
 | `notifications` | Registering the phone for push, and showing what the cloud sends |
@@ -121,6 +122,7 @@ Steps 5 and 6 need the owner's sign-in and the app ⇄ cloud protocol, which ai-
 - **A simulated cloud:** the app API in memory, behind the transport of `shared/cloud`. ai-platform's examples are replayed against it, as against ai-cloud.
   - It verifies a device's registration as ai-cloud does, and the tests' robot (`tests/shared/cloud/robot.ts`) signs registrations with a key of its own.
   - It plays what the app sees of a device's own side: a device opens its control channel with the key it registered and says what it is (`connectDevice`), or stops (`disconnectDevice`); it reports a Drop In setting or the classes it allows (`reportDropIn`, `reportAllowedClasses`), and answers a request that the cloud relays. The studio's simulated devices speak the cloud link 3.15 through it.
+  - It drops in as ai-cloud does: the device is asked to join (`startDropIn`), the cloud's rooms are in memory (`rooms.ts`), where the app's simulated media joins as a guest, and a Drop In ends as the app API says, on what the device ends (`endConversation`) and on what stops allowing it. Its records go `[cloud.simulated].drop_in_retention` after their start.
 - **End to end:** Maestro, on an Android emulator and the iOS simulator, once the first flows exist.
 - **Boundaries:** dependency-cruiser in CI, as import-linter does in ai-cloud.
 
@@ -148,7 +150,7 @@ ai-app/
 ├── app/             routes (Expo Router), each rendering a module's screen
 ├── src/
 │   ├── shared/
-│   ├── setup/  account/  homes/  devices/
+│   ├── setup/  account/  homes/  devices/  dropins/
 │   └── settings/  control/  notifications/
 ├── modules/         the app's own native modules (Expo's local modules)
 ├── config/          the app's settings, per environment

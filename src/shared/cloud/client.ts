@@ -550,6 +550,54 @@ export class CloudClient {
     return this.updateRequest('configureDropIn', homeId, deviceId, { on });
   }
 
+  /**
+   * Drop in on a device, for anyone in the home (the app API 1.17, Dropping in: Starting one).
+   * The cloud opens it on the device, and answers once the device has joined the room, with the
+   * person's own way into it in `media`. A retry with the same key gets the same Drop In.
+   */
+  async startDropIn(homeId: string, deviceId: string): Promise<App.DropIn> {
+    const json: App.DropInStartRequest = { device_id: deviceId };
+    return this.body({
+      operation: 'startDropIn',
+      method: 'POST',
+      path: `${API}/homes/${segment(homeId)}/drop-ins`,
+      json,
+      key: this.newKey(),
+      success: [201],
+      answer: 'drop_in',
+    });
+  }
+
+  /** End a Drop In, for the person who dropped in, the owner and the admins: the cloud answers
+   *  with it as it ended, and as it is when it had ended already (Ending one). */
+  async endDropIn(homeId: string, dropInId: string): Promise<App.DropIn> {
+    return this.body({
+      operation: 'endDropIn',
+      method: 'POST',
+      path: `${API}/homes/${segment(homeId)}/drop-ins/${segment(dropInId)}:end`,
+      success: [200],
+      answer: 'drop_in',
+    });
+  }
+
+  /** A page of the home's Drop Ins, the newest first: all of them for the owner and the admins,
+   *  and a member's own for a member (The records). */
+  async dropIns(homeId: string, page: PageRequest = {}): Promise<App.DropInList> {
+    const path = `/homes/${segment(homeId)}/drop-ins`;
+    return this.body({ ...this.list('dropIns', path, page), answer: 'drop_in_list' });
+  }
+
+  async dropIn(homeId: string, dropInId: string): Promise<App.DropIn> {
+    const path = `/homes/${segment(homeId)}/drop-ins/${segment(dropInId)}`;
+    return this.body({ ...read('dropIn', path), answer: 'drop_in' });
+  }
+
+  /** Delete a Drop In's record, for the owner alone; one under way ends first (The records). */
+  async deleteDropIn(homeId: string, dropInId: string): Promise<void> {
+    const path = `/homes/${segment(homeId)}/drop-ins/${segment(dropInId)}`;
+    await this.body(remove('deleteDropIn', path));
+  }
+
   // How every request goes.
 
   /** One of the requests that the cloud relays to a device, the custom method `method`

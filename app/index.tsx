@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AccountButton } from '@/src/account';
 import { HomeDevices } from '@/src/devices';
+import { HomeDropIn } from '@/src/dropins';
 import { HomeScreen } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { runtimeSettings } from '@/src/shared/config';
@@ -30,7 +31,14 @@ export default function Index() {
           ),
         }}
       />
-      <HomeScreen devices={(home) => <HomeDevices home={home} />} />
+      <HomeScreen
+        devices={(home) => (
+          <>
+            <HomeDevices home={home} />
+            <HomeDropIn home={home} />
+          </>
+        )}
+      />
     </>
   );
 }
