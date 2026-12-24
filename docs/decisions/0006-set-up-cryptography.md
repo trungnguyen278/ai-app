@@ -1,7 +1,8 @@
 # 0006 — Set-up's cryptography: noble's libraries, in JavaScript, and the phone's randomness
 
-- **Status:** Accepted (delegated to the developer, 2026-11-12). Its follow-up measured scrypt on a phone, in a development build: about 51 seconds ([dev log, 2026-11-21](../devlog/2026-11.md)).
+- **Status:** Accepted (delegated to the developer, 2026-11-12)
 - **Date:** 2026-11-12
+- **Revised:** 2026-11-21, for its follow-up: it measured scrypt on a phone, in a development build: about 51 seconds ([dev log, 2026-11-21](../devlog/2026-11.md)), where the Consequences say that its time on a phone is not measured yet.
 
 ## Context
 

@@ -1,7 +1,8 @@
 # 0001 — Platforms and framework: React Native with Expo, Android first
 
-- **Status:** Accepted. Decision 5's library is chosen by [ADR-0007](0007-bluetooth-le-library.md): react-native-ble-manager.
+- **Status:** Accepted
 - **Date:** 2026-10-29
+- **Amended by:** [ADR-0007](0007-bluetooth-le-library.md), in decision 5: its library is chosen: react-native-ble-manager.
 
 ## Context
 

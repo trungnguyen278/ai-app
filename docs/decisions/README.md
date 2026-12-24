@@ -8,15 +8,15 @@ Each significant decision is a short file: context, decision, alternatives consi
 
 | # | Decision | Status | Date |
 |---|---|---|---|
-| [0001](0001-platforms-and-framework.md) | Platforms and framework: React Native with Expo, Android first | Accepted | 2026-10-29 |
+| [0001](0001-platforms-and-framework.md) | Platforms and framework: React Native with Expo, Android first | Accepted; amended by [0007](0007-bluetooth-le-library.md) | 2026-10-29 |
 | [0002](0002-architecture.md) | The architecture: modules with ports and adapters, as on the robot and in the cloud | Accepted | 2026-10-29 |
 | [0003](0003-interface-and-motion.md) | The interface: the robot's visual language, in motion | Accepted | 2026-10-30 |
-| [0004](0004-talking-to-the-cloud.md) | Talking to ai-cloud: types and checks made from the protocol, one client, a session in secure storage | Accepted; decision 1 widened by 0005 | 2026-11-04 |
+| [0004](0004-talking-to-the-cloud.md) | Talking to ai-cloud: types and checks made from the protocol, one client, a session in secure storage | Accepted; amended by [0005](0005-checks-for-every-definition.md) | 2026-11-04 |
 | [0005](0005-checks-for-every-definition.md) | The app API's checks: one for every definition | Accepted | 2026-11-04 |
-| [0006](0006-set-up-cryptography.md) | Set-up's cryptography: noble's libraries, in JavaScript, and the phone's randomness | Accepted (delegated) | 2026-11-12 |
-| [0007](0007-bluetooth-le-library.md) | The Bluetooth LE library: react-native-ble-manager, behind the radio port | Accepted (delegated); revised for react-native-ble-manager 14.1.0 | 2026-11-21 |
+| [0006](0006-set-up-cryptography.md) | Set-up's cryptography: noble's libraries, in JavaScript, and the phone's randomness | Accepted (delegated); revised for its follow-up's measure of scrypt | 2026-11-12 |
+| [0007](0007-bluetooth-le-library.md) | The Bluetooth LE library: react-native-ble-manager, behind the radio port | Accepted (delegated); revised for the report upstream and for react-native-ble-manager 14.1.0 | 2026-11-21 |
 | [0008](0008-intl-on-hermes.md) | Intl on Hermes: FormatJS's polyfills, loaded by the catalogs | Accepted (delegated) | 2026-11-21 |
-| [0009](0009-the-phone-offline.md) | The phone offline: one strip across the app, and no change held for later | Accepted | 2026-12-10 |
+| [0009](0009-the-phone-offline.md) | The phone offline: one strip across the app, and no change held for later | Accepted; revised for ai-app#53, and for the reviews of ai-app#54 and of #56 and #57 | 2026-12-10 |
 | [0010](0010-drop-in-setting-and-the-phone-lock.md) | A device's Drop In setting, behind the phone's lock | Accepted (delegated) | 2026-12-23 |
 | [0011](0011-the-links-a-build-claims.md) | The links a build claims: one setting for each build, one file for the paths | Accepted (delegated) | 2026-12-23 |
 | [0012](0012-dropping-in-from-the-app.md) | Dropping in from the app: where it starts, a call that lasts while its screen shows, LiveKit behind a port | Accepted (delegated) | 2026-12-24 |

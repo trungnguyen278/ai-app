@@ -2,7 +2,10 @@
 
 - **Status:** Accepted (delegated to the developer, 2026-11-12)
 - **Date:** 2026-11-21
-- **Revised:** 2026-12-24, for react-native-ble-manager 14.1.0, which the app now uses in place of 13.0.1: from 13.0.2 the library settles an Android write that the device refused, whatever its status, with an error, and moves its queue on (innoveit/react-native-ble-manager#1464, which closed #1463). That is no longer the reason for the timer on each write, in the Decision, nor a negative consequence. The timer stays, with its value, for a write that the phone's stack never calls back on: RxAndroidBle takes it for the Android stack's misbehaviour and ends it after 30 seconds by default (`BleGattCallbackTimeoutException`, 1.19.1), and the library, which has no timer of its own, lets it go only once the link ends. 14.0.0's breaking change, `isPeripheralConnected`, is in a call that the app does not make.
+- **Amends:** [ADR-0001](0001-platforms-and-framework.md), decision 5: the Bluetooth LE library that it left to set-up's code is react-native-ble-manager.
+- **Revised:**
+  - 2026-11-22, for the report upstream: the Consequences' line on the write that the library never settles names innoveit/react-native-ble-manager#1463, opened 2026-11-21, where it said that a report upstream waited for the owner's approval; rewritten in place before the rule of 2026-12-24 (586a35e).
+  - 2026-12-24, for react-native-ble-manager 14.1.0, which the app now uses in place of 13.0.1: from 13.0.2 the library settles an Android write that the device refused, whatever its status, with an error, and moves its queue on (innoveit/react-native-ble-manager#1464, which closed #1463). That is no longer the reason for the timer on each write, in the Decision, nor a negative consequence. The timer stays, with its value, for a write that the phone's stack never calls back on: RxAndroidBle takes it for the Android stack's misbehaviour and ends it after 30 seconds by default (`BleGattCallbackTimeoutException`, 1.19.1), and the library, which has no timer of its own, lets it go only once the link ends. 14.0.0's breaking change, `isPeripheralConnected`, is in a call that the app does not make.
 
 ## Context
 
