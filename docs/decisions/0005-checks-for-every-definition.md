@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-04
+- **Amends:** [ADR-0004](0004-talking-to-the-cloud.md), decision 1: its checks, made for the bodies that the app receives, are widened to every definition of the pinned schema (decision 1).
 
 ## Context
 

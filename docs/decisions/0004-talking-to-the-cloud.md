@@ -1,7 +1,8 @@
 # 0004 — Talking to ai-cloud: types and checks made from the protocol, one client, a session in secure storage
 
-- **Status:** Accepted. Decision 1's checks are widened by [ADR-0005](0005-checks-for-every-definition.md): one for every definition.
+- **Status:** Accepted
 - **Date:** 2026-11-04
+- **Amended by:** [ADR-0005](0005-checks-for-every-definition.md), in decision 1: its checks are widened: one for every definition.
 
 ## Context
 

@@ -2,7 +2,10 @@
 
 - **Status:** Accepted. The owner agreed on 2026-12-10, choosing the strip's Vietnamese texts.
 - **Date:** 2026-12-10
-- **Corrected:** 2026-12-11, decision 1: what the strip says on the app's return to the front, and what counts as the background (the review of ai-app#54).
+- **Revised:**
+  - 2026-12-10, for ai-app#53: the Context and the References name `readAnew`, and the References `useReadSinceOpened` too, in place of `useReadSince`; rewritten in place before the rule of 2026-12-24 (a865cb0).
+  - 2026-12-11, for the review of ai-app#54: decision 1: what the strip says on the app's return to the front, and what counts as the background. Rewritten in place before the rule of 2026-12-24, with a note under it on its first text (c08b8cd).
+  - 2026-12-23, for the review of ai-app#56 and #57: decision 1: back in front, the delay counts again from the return, and on Android a system dialog over the app is the background, in a second note under it (0d13483).
 
 ## Context
 
