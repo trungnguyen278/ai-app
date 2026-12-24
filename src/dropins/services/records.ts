@@ -10,7 +10,7 @@ import { dropInsOf } from '../domain/keys';
 
 /**
  * The home's records, the newest first, a page at a time, as Alexa lists its recent calls: all
- * of them for the owner and the admins, and their own for a member, as the cloud answers. The
+ * of them for the owner, and their own for a member, as the cloud answers. The
  * next page is read when the person asks for more.
  */
 export function useDropIns(homeId: string) {

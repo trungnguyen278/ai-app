@@ -17,7 +17,7 @@ import {
   type Context,
 } from './context';
 import { deviceEnded, dropInAnswer, relayDropIn } from './dropins';
-import { checkMayManage, checkOwner, deviceIn, inHome, itemId } from './homes';
+import { deviceIn, inHome, itemId } from './homes';
 import {
   etag,
   instant,
@@ -43,12 +43,12 @@ import { Answered, empty, json, typed, type Incoming } from './wire';
 
 // Adding a device.
 
-/** A challenge to register one device into the home, for the owner or an admin. */
+/** A challenge to register one device into the home, for the owner or a member. */
 export function issueChallenge(context: Context, request: Incoming, [id]: string[]): CloudResponse {
   const principal = authenticate(context, request);
   const homeId = itemId(id);
   limitRate(context, 'challenge', principal.accountId, context.settings.challenge_rate);
-  checkMayManage(inHome(context, homeId, principal).member);
+  inHome(context, homeId, principal);
   for (const [challenge, issued] of context.state.challenges) {
     if (issued.expireTime <= context.now) context.state.challenges.delete(challenge);
   }
@@ -75,7 +75,6 @@ export function registerDevice(context: Context, request: Incoming, [id]: string
   const view = inHome(context, itemId(id), principal);
   const first = firstAnswer(context, principal, key);
   if (first !== undefined) return first;
-  checkMayManage(view.member);
   const challenge = challengeOf(body.registration);
   if (challenge === null) throw typed('registration_invalid', 'it names no challenge');
   const issued = context.state.challenges.get(challenge);
@@ -176,13 +175,13 @@ export function readDevice(context: Context, request: Incoming, ids: string[]): 
   return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
 
-/** Rename one of the home's devices, for the owner or an admin, if the change is made on its
+/** Rename one of the home's devices, for the owner or a member, if the change is made on its
  *  etag, or on none (`checkEtag`). */
 export function renameDevice(context: Context, request: Incoming, ids: string[]): CloudResponse {
   const principal = authenticate(context, request);
   const { name, etag: brought } = request.json('device_update');
   const [homeId, deviceId] = ids.map(itemId);
-  checkMayManage(inHome(context, homeId, principal).member);
+  inHome(context, homeId, principal);
   const device = deviceIn(context, homeId, deviceId);
   checkEtag(request, brought, etag(device.version), 'the device');
   device.name = trimmed(name);
@@ -190,12 +189,12 @@ export function renameDevice(context: Context, request: Incoming, ids: string[])
   return json(deviceAnswer(context, device));
 }
 
-/** Remove a device from the home, which revokes it, for the owner or an admin: the cloud
+/** Remove a device from the home, which revokes it, for the owner or a member: the cloud
  *  forgets its key, and its control channel ends. */
 export function removeDevice(context: Context, request: Incoming, ids: string[]): CloudResponse {
   const principal = authenticate(context, request);
   const [homeId, deviceId] = ids.map(itemId);
-  checkMayManage(inHome(context, homeId, principal).member);
+  inHome(context, homeId, principal);
   deviceIn(context, homeId, deviceId);
   context.state.deleteDevice(deviceId);
   return empty(204);
@@ -232,23 +231,21 @@ export async function configureUpdates(context: Context, request: Incoming, ids:
 }
 
 /**
- * Turn the device's Drop In on, for the owner alone, or off, for the owner or an admin: the
- * device as its answer leaves it (the app API 1.17, Dropping in: Its setting). It is idempotent,
+ * Turn the device's Drop In on or off, for the owner and the members (the app API 1.18, Dropping
+ * in: Its setting): the device as its answer leaves it. It is idempotent,
  * with no Idempotency-Key.
  */
 export async function configureDropIn(context: Context, request: Incoming, ids: string[]) {
   const principal = authenticate(context, request);
   const { on } = request.json('drop_in_configure_request');
   const [homeId, deviceId] = ids.map(itemId);
-  const { member } = inHome(context, homeId, principal);
-  if (on) checkOwner(member);
-  else checkMayManage(member);
+  inHome(context, homeId, principal);
   await relayDropIn(context, deviceIn(context, homeId, deviceId), on);
   // Read back, as after an update request: a device that left the home meanwhile is `404`.
   return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
 
-/** One of the update requests, which `read` reads from the body, for the owner or an admin: the
+/** One of the update requests, which `read` reads from the body, for the owner or a member: the
  *  device as its answer leaves it. */
 async function askDevice(
   context: Context,
@@ -259,7 +256,7 @@ async function askDevice(
   const principal = authenticate(context, request);
   const asked = read();
   const [homeId, deviceId] = ids.map(itemId);
-  checkMayManage(inHome(context, homeId, principal).member);
+  inHome(context, homeId, principal);
   const device = deviceIn(context, homeId, deviceId);
   await relay(context, device, asked);
   // Read back: a device that left the home while the cloud waited for it is `404` (the app API

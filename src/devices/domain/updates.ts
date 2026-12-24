@@ -86,7 +86,7 @@ export function following(device: App.Device | undefined): boolean {
   return update.required || (update.install !== undefined && stageOf(update.install) !== 'failed');
 }
 
-/** What the owner, or an admin, may ask of a device now (the app API, Updating a device). */
+/** What a person of the home may ask of a device now (the app API, Updating a device). */
 export interface Offers {
   /** The version to install: the device's `available`. */
   install?: string;
@@ -107,9 +107,9 @@ const NONE: Offers = { configure: false };
  * started, or waits already; it replaces an install of another version that waits, and retries
  * one that failed. Cancelling is offered while an install waits.
  */
-export function offers(device: App.Device, manages: boolean): Offers {
+export function offers(device: App.Device): Offers {
   const { update } = device;
-  if (!manages || !device.connected || update === undefined || update.required) return NONE;
+  if (!device.connected || update === undefined || update.required) return NONE;
   const actions = update.actions ?? [];
   const { available, install } = update;
   const waiting = install !== undefined && stageOf(install) === 'waiting';

@@ -28,7 +28,7 @@ import { Outdated, useLoadingError, useOffline, useReadSinceOpened } from '@/src
 
 import { HOMES, homeReads } from '../domain/keys';
 import { hasAccount, roleOf } from '../domain/people';
-import { mayManage } from '../domain/permissions';
+import { mayManageHome } from '../domain/permissions';
 import { useHomes, useInvitations, useMembers, useRevokeInvitation } from '../services/homes';
 
 /** What other modules show of a home on its screen, above its people. */
@@ -137,8 +137,8 @@ function Welcome() {
 }
 
 /**
- * One home: its name, the person's role in it, its devices, and the people in it. Its owner and
- * admins also see the invitations not yet used, and invite people or add profiles.
+ * One home: its name, the person's role in it, its devices, and the people in it. Its owner also
+ * sees the invitations not yet used, and invite people or add profiles.
  */
 function HomeView({
   home,
@@ -151,7 +151,7 @@ function HomeView({
 }) {
   const text = useText();
   const members = useMembers(home.id);
-  const manages = mayManage(home.role);
+  const manages = mayManageHome(home.role);
   return (
     <Screen scroll style={styles.view}>
       {/* One notice for every read of the home: its devices' too, which another module reads. */}

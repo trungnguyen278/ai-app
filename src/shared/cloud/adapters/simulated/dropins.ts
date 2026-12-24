@@ -127,7 +127,7 @@ export async function startDropIn(
   return json(dropInBody(context, record, issueToken(context, record.id)), 201);
 }
 
-/** End a Drop In, for the person who dropped in, the owner and the admins, `user`: as it is
+/** End a Drop In, for the person who dropped in and the owner, `user`: as it is
  *  once it has ended. */
 export function endDropIn(context: Context, request: Incoming, ids: string[]): CloudResponse {
   const principal = authenticate(context, request);
@@ -140,8 +140,8 @@ export function endDropIn(context: Context, request: Incoming, ids: string[]): C
   return json(dropInBody(context, record));
 }
 
-/** A page of the home's Drop Ins, the newest first: all of them for the owner and the admins, and
- *  a member's own for a member. */
+/** A page of the home's Drop Ins, the newest first: all of them for the owner, and a member's
+ *  own for a member. */
 export function listDropIns(context: Context, request: Incoming, [id]: string[]): CloudResponse {
   const principal = authenticate(context, request);
   const { size, after } = pageRequest(request);
@@ -328,7 +328,7 @@ function recordFor(context: Context, member: Member, dropInId: string): DropInRe
 }
 
 function mayRead(member: Member, record: DropInRecord): boolean {
-  return member.role === 'owner' || member.role === 'admin' || record.memberId === member.id;
+  return member.role === 'owner' || record.memberId === member.id;
 }
 
 /** The records, oldest first, once those older than `drop_in_retention` have gone. */

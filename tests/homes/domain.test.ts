@@ -8,8 +8,12 @@ import { QueryClient, type QueryFilters } from '@tanstack/react-query';
 
 import { HOMES, HOMES_READ, homeReads, invitationsOf, membersOf } from '@/src/homes/domain/keys';
 import { codeIn } from '@/src/homes/domain/links';
-import { demotes, GIVEN_ROLES } from '@/src/homes/domain/people';
-import { mayAllowDropIn, mayManage, maySetRole } from '@/src/homes/domain/permissions';
+import {
+  mayManageHome,
+  mayOverseeDropIns,
+  mayRemove,
+  mayRename,
+} from '@/src/homes/domain/permissions';
 
 // The app API's example: 32 random bytes, base64url without padding.
 const CODE = '_qkVmTR2PblWSSdl5dzV2U5KeCbtmjs4Pd7HS-vBAx4';
@@ -30,84 +34,45 @@ describe('codeIn', () => {
   });
 });
 
-describe('mayManage', () => {
+describe('mayManageHome and mayOverseeDropIns', () => {
+  // The owner alone since the app API 1.18 (ai-platform ADR-0028): an admin of 1.17, as a role
+  // of a later version, counts as a member, and a profile has none.
   test.each([
     ['owner', true],
-    ['admin', true],
     ['member', false],
-    // A role of a later version counts as a member, and a profile has none.
-    ['guest', false],
-    [undefined, false],
-  ])('%j: %j', (role, expected) => {
-    expect(mayManage(role)).toBe(expected);
-  });
-});
-
-describe('mayAllowDropIn', () => {
-  test.each([
-    ['owner', true],
     ['admin', false],
-    ['member', false],
     ['guest', false],
     [undefined, false],
   ])('%j: %j', (role, expected) => {
-    expect(mayAllowDropIn(role)).toBe(expected);
+    expect(mayManageHome(role)).toBe(expected);
+    expect(mayOverseeDropIns(role)).toBe(expected);
   });
 });
 
-describe('maySetRole', () => {
-  const person = (role: string | undefined, current = false) => ({
-    kind: 'account',
-    role,
-    current,
-  });
+describe('mayRename and mayRemove', () => {
+  const person = (current: boolean) => ({ kind: 'account', role: 'member', current });
   test.each([
-    ['owner', person('admin'), true],
-    ['owner', person('member'), true],
-    // A role of a later version counts as a member, whom the owner may make an admin.
-    ['owner', person('guest'), true],
-    // Only handing the home over changes the owner's role, and a profile has none.
-    ['owner', person('owner', true), false],
-    // Never one's own, even while the home, read before a hand-over, still says owner.
-    ['owner', person('admin', true), false],
-    ['owner', person('owner'), false],
-    ['owner', { kind: 'profile', current: false }, false],
-    // A kind of a later version counts as a profile.
-    ['owner', { kind: 'robot', role: 'member', current: false }, false],
-    ['admin', person('member'), false],
-    ['admin', person('admin', true), false],
-    ['member', person('member'), false],
-    ['guest', person('member'), false],
-    [undefined, person('member'), false],
-  ])('%j, for %j: %j', (role, target, expected) => {
-    expect(maySetRole(role, target)).toBe(expected);
+    ['owner', false, true, true],
+    // Anyone renames themself, and leaves rather than removes themself.
+    ['owner', true, true, false],
+    ['member', true, true, false],
+    ['member', false, false, false],
+    ['admin', false, false, false],
+    [undefined, false, false, false],
+  ])('%j, on themself %j: renames %j, removes %j', (role, current, renames, removes) => {
+    expect(mayRename(role, person(current))).toBe(renames);
+    expect(mayRemove(role, person(current))).toBe(removes);
   });
 });
 
-describe('demotes', () => {
-  test.each([
-    ['admin', 'member', true],
-    ['admin', 'admin', false],
-    ['member', 'admin', false],
-    ['member', 'member', false],
-    ['admin', undefined, false],
-    // A role of a later version counts as a member, who has no admin's invitations to lose.
-    ['guest', 'member', false],
-  ])('%j, made %j: %j', (role, given, expected) => {
-    expect(demotes({ role }, { role: given })).toBe(expected);
-  });
-});
-
-test("the roles the owner gives are those the app API's change of a person takes", () => {
+test("the app API's change of a person takes no role, since 1.18", () => {
   const schema = JSON.parse(
     readFileSync(
       join(__dirname, '..', '..', 'platform', 'protocols', 'app', 'schema.json'),
       'utf8',
     ),
   );
-  expect([...GIVEN_ROLES].sort()).toEqual(
-    [...schema.$defs.member_update.properties.role.enum].sort(),
-  );
+  expect(schema.$defs.member_update.properties.role).toBeUndefined();
 });
 
 describe("a screen's reads", () => {

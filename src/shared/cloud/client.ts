@@ -542,8 +542,8 @@ export class CloudClient {
   }
 
   /**
-   * Turn a device's Drop In on, for the owner alone, or off, for the owner or an admin (the app
-   * API 1.17, Dropping in: Its setting). The cloud relays it as an update request, and answers
+   * Turn a device's Drop In on or off, for the owner and the members (the app
+   * API 1.18, Dropping in: Its setting). The cloud relays it as an update request, and answers
    * with the device as the device's answer leaves it; asked again, it answers as it did.
    */
   async configureDropIn(homeId: string, deviceId: string, on: boolean): Promise<App.Device> {
@@ -568,7 +568,7 @@ export class CloudClient {
     });
   }
 
-  /** End a Drop In, for the person who dropped in, the owner and the admins: the cloud answers
+  /** End a Drop In, for the person who dropped in and the owner: the cloud answers
    *  with it as it ended, and as it is when it had ended already (Ending one). */
   async endDropIn(homeId: string, dropInId: string): Promise<App.DropIn> {
     return this.body({
@@ -580,8 +580,8 @@ export class CloudClient {
     });
   }
 
-  /** A page of the home's Drop Ins, the newest first: all of them for the owner and the admins,
-   *  and a member's own for a member (The records). */
+  /** A page of the home's Drop Ins, the newest first: all of them for the owner, and
+   *  a member's own for a member (The records). */
   async dropIns(homeId: string, page: PageRequest = {}): Promise<App.DropInList> {
     const path = `/homes/${segment(homeId)}/drop-ins`;
     return this.body({ ...this.list('dropIns', path, page), answer: 'drop_in_list' });

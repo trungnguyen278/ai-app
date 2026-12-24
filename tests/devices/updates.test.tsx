@@ -25,6 +25,7 @@ import { newQueryClient } from '@/src/shared/queries';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
 import { goOffline, goOnline, renderScreen } from '../render';
+import { ROLE_REFUSED, roleRequired } from '../shared/cloud/failing';
 import { HELLO, Robot } from '../shared/cloud/robot';
 import { NOTES, Session, stable, UPDATE, UPDATING } from '../shared/cloud/updating';
 
@@ -209,14 +210,6 @@ async function advance(ms: number) {
   }
 }
 
-/** Linh makes Minh an admin of her home, or a member again. */
-async function makeMinh(bi: Bi, role: 'admin' | 'member') {
-  const { members } = await bi.linh.api.members(bi.home.id);
-  const minh = members.find((member) => member.display_name === 'Minh');
-  if (minh === undefined) throw new Error('Minh is not in the home');
-  await bi.linh.api.updateMember(bi.home.id, minh.id, { role }, minh.etag);
-}
-
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
@@ -373,18 +366,26 @@ describe('what the page says', () => {
 });
 
 describe('what the page offers', () => {
-  test('a member sees the updates, and changes nothing', async () => {
+  // Since the app API 1.18 the members manage the devices, as the owner (ai-platform ADR-0028).
+  test('a member is offered what the owner is', async () => {
     const install = { version: '0.8.0', state: 'waiting', waiting_for: 'idle' };
     await look(
       await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.9.0', install } }),
       'minh',
     );
     expect(screen.getByText('Version 0.9.0 is available.', UNMARKED)).toBeOnTheScreen();
-    expect(screen.queryByRole('button', installing('0.9.0'))).toBeNull();
-    expect(screen.queryByRole('button', CANCEL)).toBeNull();
-    expect(screen.getByRole('switch', { name: 'Automatic updates' })).toBeDisabled();
-    expect(screen.queryByRole('radio')).toBeNull();
-    expect(screen.getByText('Stable')).toBeOnTheScreen();
+    expect(screen.getByRole('button', installing('0.9.0'))).toBeOnTheScreen();
+    expect(screen.getByRole('button', CANCEL)).toBeOnTheScreen();
+    expect(screen.getByRole('switch', { name: 'Automatic updates' })).toBeEnabled();
+  });
+
+  test('a member offline is told when the device takes requests', async () => {
+    await look(
+      await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } }, false),
+      'minh',
+    );
+    expect(screen.queryByRole('button', INSTALL)).toBeNull();
+    expect(screen.getByText('Its updates can be changed while it is online.')).toBeOnTheScreen();
   });
 
   test('a device of the cloud link 3.8 takes no request: nothing is offered', async () => {
@@ -822,15 +823,14 @@ describe('the requests', () => {
     await waitFor(() => expect(reads.count).toBeGreaterThan(before));
   });
 
-  test('a role that no longer allows the request is said', async () => {
+  test('a refusal for the role, by a cloud of 1.17, is said', async () => {
     const bi = await withBi({ ...UPDATING, update: { ...UPDATE, available: '0.8.0' } });
-    await makeMinh(bi, 'admin');
-    await look(bi, 'minh');
-    await makeMinh(bi, 'member');
+    const transport = roleRequired(bi.cloud, (request) =>
+      request.target.endsWith(':installUpdate'),
+    );
+    await look(bi, 'minh', transport);
     await fireEvent.press(screen.getByRole('button', INSTALL));
-    expect(
-      await screen.findByText('Your role in this home does not allow this.'),
-    ).toBeOnTheScreen();
+    expect(await screen.findByText(ROLE_REFUSED)).toBeOnTheScreen();
     expect(bi.session.asked).toEqual([]);
   });
 

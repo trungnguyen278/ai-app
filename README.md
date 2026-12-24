@@ -9,7 +9,7 @@ The owner's app for the project's AI devices, the first of which is [ai-robot](h
 The protocols it speaks, and their requirements, are defined in [ai-platform](https://github.com/trungnguyen278/ai-platform), with the decisions behind them: set-up with a device (`platform/protocols/setup/`), and the app API, its link to the cloud (`platform/protocols/app/`).
 
 - **Set-up.** It finds a device waiting to be set up, over Bluetooth LE, and opens a session secured by the code the device shows. It gives the device its Wi-Fi network, its first languages and its time zone, then relays the device's registration to ai-cloud, which binds the device into the home the owner chose (SEC-3, [ai-platform ADR-0005](https://github.com/trungnguyen278/ai-platform/blob/main/docs/decisions/0005-homes.md)).
-- **Homes and their people.** The owner signs in to ai-cloud. A home has an owner, admins and members, and profiles for people who never sign in (ai-platform ADR-0005).
+- **Homes and their people.** The owner signs in to ai-cloud. A home has one owner, members who manage its devices, and profiles for people who never sign in (ai-platform ADR-0005, ADR-0028).
 - **Settings.** It shows and changes a device's settings over Bluetooth LE, such as its languages, and which classes of capabilities the cloud may use: a setting the cloud itself cannot change (SEC-9).
 - **Drop In.** A person of the home talks through a device with whoever is near it, as on Alexa, while the device's setting and its owner allow it (ai-platform ADR-0027).
 - **Control.** It drives what a device offers, within the safety classes its owner allows (SEC-8, SEC-9).

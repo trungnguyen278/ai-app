@@ -2,7 +2,6 @@
 import { Link, router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { mayManage } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
 import { Button, Notice, Press, RADIUS, Skeleton, SPACE, Text, TYPE } from '@/src/shared/design';
@@ -15,7 +14,7 @@ import { useDeviceNames } from './names';
 
 /**
  * A home's devices, on its screen, as Google's Home and Apple's Home show them there: each by
- * its name, and whether it is online, leading to its page. The owner and admins add one there
+ * its name, and whether it is online, leading to its page. The owner and the members add one there
  * (ADR-0013 of ai-platform, decision 1).
  */
 export function HomeDevices({ home }: { home: App.Home }) {
@@ -50,13 +49,11 @@ export function HomeDevices({ home }: { home: App.Home }) {
           ))}
         </View>
       )}
-      {mayManage(home.role) && (
-        <Button
-          variant="secondary"
-          label={text('devices.add')}
-          onPress={() => router.push(`/homes/${home.id}/devices/new`)}
-        />
-      )}
+      <Button
+        variant="secondary"
+        label={text('devices.add')}
+        onPress={() => router.push(`/homes/${home.id}/devices/new`)}
+      />
     </View>
   );
 }

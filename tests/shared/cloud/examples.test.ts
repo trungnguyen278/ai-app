@@ -558,7 +558,7 @@ test('homes.json: a home, its people, an invitation, handing it over and deletin
     'The second person opens it': 'minh',
     'Someone else': 'bao',
     'The owner sees': 'linh',
-    'The new admin': 'minh',
+    'The second person, a member': 'minh',
     'The owner tries': 'linh',
     'So the owner': 'linh',
     'The second person, now': 'minh',

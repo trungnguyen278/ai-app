@@ -31,6 +31,8 @@ import {
   failing,
   OUTDATED,
   readAgain,
+  ROLE_REFUSED,
+  roleRequired,
   sentBefore,
   untried,
 } from '../shared/cloud/failing';
@@ -53,7 +55,7 @@ const REMOVE = 'Remove from the home';
 const SAVE = 'Save the name';
 
 /**
- * Linh's home: Linh the owner, An an admin and Minh a member. Each person's session, and a way
+ * Linh's home: Linh the owner, An and Minh members. Each person's session, and a way
  * to add a device, as set-up does, named or not, and online with what its hello says, if given.
  */
 async function household() {
@@ -69,8 +71,6 @@ async function household() {
   }
   const member = async (name: string) =>
     (await linh.api.members(home.id)).members.find((each) => each.display_name === name)!;
-  const an = await member('An');
-  await linh.api.updateMember(home.id, an.id, { role: 'admin' }, an.etag);
   let robots = 0;
   return {
     home,
@@ -193,7 +193,6 @@ describe("the home's devices", () => {
     const at = await household();
     await at.add('Bi', HELLO);
     await at.add('Bo');
-    // A member sees the devices too: only renaming and removing are the owner's and admins'.
     await lookAtHome(at, 'minh');
     expect(await screen.findByText('Bi')).toBeOnTheScreen();
     expect(screen.getByRole('link', { name: '\u2068Bi\u2069, \u2068Online\u2069' }));
@@ -221,41 +220,29 @@ describe("the home's devices", () => {
   });
 });
 
+// Since the app API 1.18 the members manage the devices, as the owner (ai-platform ADR-0028).
 describe('what each role is offered', () => {
-  test('the owner and an admin add a device, from the home; a member does not', async () => {
+  test('the owner and the members add a device, from the home', async () => {
     const at = await household();
-    for (const viewer of ['linh', 'an'] as const) {
+    for (const viewer of ['linh', 'minh'] as const) {
       await lookAtHome(at, viewer);
+      jest.mocked(router.push).mockClear();
       await fireEvent.press(await screen.findByRole('button', { name: 'Add a device' }));
-      expect(router.push).toHaveBeenLastCalledWith(`/homes/${at.home.id}/devices/new`);
+      expect(router.push).toHaveBeenCalledWith(`/homes/${at.home.id}/devices/new`);
       await screen.unmount();
     }
-    await lookAtHome(at, 'minh');
-    expect(await screen.findByText('No devices in this home yet.')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
   });
 
-  test('the owner and an admin rename and remove a device', async () => {
+  test('the owner and the members rename and remove a device', async () => {
     const at = await household();
     const bi = await at.add('Bi', HELLO);
-    for (const viewer of ['linh', 'an'] as const) {
+    for (const viewer of ['linh', 'minh'] as const) {
       await look(at, viewer, bi.id);
       expect(screen.getByTestId('device-name')).toBeOnTheScreen();
       expect(screen.getByDisplayValue('Bi')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: REMOVE })).toBeOnTheScreen();
       await screen.unmount();
     }
-  });
-
-  test('a member sees the device, and neither renames nor removes it', async () => {
-    const at = await household();
-    await at.add('Bo');
-    const bi = await at.add('Bi', HELLO);
-    await look(at, 'minh', bi.id);
-    expect(screen.getByText('Bi')).toBeOnTheScreen();
-    expect(screen.getByText('Online')).toBeOnTheScreen();
-    expect(screen.queryByTestId('device-name')).toBeNull();
-    expect(screen.queryByRole('button', { name: REMOVE })).toBeNull();
   });
 
   test('a device from a cloud that cannot rename it is shown, and removed, but not renamed', async () => {
@@ -308,8 +295,9 @@ describe('what the page says of the device', () => {
     const device = await at.add();
     await look(at, 'minh', device.id, { languages: ['vi'] });
     expect(screen.getByText('Ngoại tuyến')).toBeOnTheScreen();
-    // Its name and its kind: a device, until it says what it is.
-    expect(screen.getAllByText('Thiết bị')).toHaveLength(2);
+    // Its name, in the field that renames it, and its kind: a device, until it says what it is.
+    expect(screen.getByDisplayValue('Thiết bị')).toBeOnTheScreen();
+    expect(screen.getAllByText('Thiết bị')).toHaveLength(1);
     expect(screen.queryByText('Mẫu')).toBeNull();
     expect(screen.queryByText('Phiên bản phần mềm')).toBeNull();
     expect(screen.getByText('Ngày thêm vào nhà')).toBeOnTheScreen();
@@ -515,6 +503,17 @@ describe('renaming', () => {
     await waitFor(async () => expect((await at.device(bi.id)).name).toBe('Bi Bo'));
   });
 
+  test('a refusal for the role, by a cloud of 1.17, is said so, not as a change meanwhile', async () => {
+    const at = await household();
+    const bi = await at.add('Bi');
+    const transport = roleRequired(at.cloud, (request) => request.method === 'PATCH');
+    await look(at, 'an', bi.id, { transport });
+    await fireEvent.changeText(screen.getByTestId('device-name'), 'Bi Bo');
+    await fireEvent.press(screen.getByRole('button', { name: SAVE }));
+    expect(await screen.findByText(ROLE_REFUSED)).toBeOnTheScreen();
+    expect((await at.device(bi.id)).name).toBe('Bi');
+  });
+
   test('offline, Save and Remove are faint, and the keyboard saves nothing; the name typed stays', async () => {
     const at = await household();
     const bi = await at.add('Bi');
@@ -576,21 +575,6 @@ describe('renaming', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: SAVE })).toBeNull());
     expect(screen.queryByText('Type a name of up to 100 characters.')).toBeNull();
     expect(await at.names()).toEqual(['B'.repeat(100), 'B'.repeat(100)]);
-  });
-
-  test('a role taken away while the page is open is said so, not as a change meanwhile', async () => {
-    const at = await household();
-    const bi = await at.add('Bi');
-    await look(at, 'an', bi.id);
-    // The owner makes An a member again, while An's page still offers the admin's rename.
-    const an = await at.member('An');
-    await at.api.updateMember(at.home.id, an.id, { role: 'member' }, an.etag);
-    await fireEvent.changeText(screen.getByTestId('device-name'), 'Bi Bo');
-    await fireEvent.press(screen.getByRole('button', { name: SAVE }));
-    expect(
-      await screen.findByText('Your role in this home does not allow this.'),
-    ).toBeOnTheScreen();
-    expect((await at.device(bi.id)).name).toBe('Bi');
   });
 });
 
@@ -670,18 +654,15 @@ describe('removing', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test('a removal that the role no longer allows is said so', async () => {
+  test('a removal refused for the role, by a cloud of 1.17, is said so', async () => {
     const at = await household();
     const bi = await at.add('Bi');
     const alert = dialogs();
-    await look(at, 'an', bi.id);
-    const an = await at.member('An');
-    await at.api.updateMember(at.home.id, an.id, { role: 'member' }, an.etag);
+    const transport = roleRequired(at.cloud, (request) => request.method === 'DELETE');
+    await look(at, 'an', bi.id, { transport });
     await fireEvent.press(screen.getByRole('button', { name: REMOVE }));
     press(alert, 'destructive');
-    expect(
-      await screen.findByText('Your role in this home does not allow this.'),
-    ).toBeOnTheScreen();
+    expect(await screen.findByText(ROLE_REFUSED)).toBeOnTheScreen();
     expect(router.back).not.toHaveBeenCalled();
     expect(await at.names()).toEqual(['Bi']);
   });

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (delegated to the developer, 2026-12-23)
 - **Date:** 2026-12-23
+- **Amended by:** ai-platform's [ADR-0028](https://github.com/trungnguyen278/ai-platform/blob/main/docs/decisions/0028-a-home-without-admins.md), 2026-12-25: with the app API 1.18, a home without admins, in decision 2 the owner and the members turn the setting on, behind the phone's lock, and off, and no one is told that only the owner turns it on; the admin of decision 2 and of the alternatives is no more ([dev log, 2026-12-25](../devlog/2026-12.md)).
 
 ## Context
 

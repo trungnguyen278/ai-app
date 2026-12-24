@@ -338,7 +338,7 @@ test('once the device has joined, what the cloud sees first decides: 201, and it
   expect(await reasonOf(sim, started.body.id)).toBe('not_allowed');
 });
 
-test('the owner and the admins read and end every Drop In, a member only their own; the owner alone deletes a record', async () => {
+test('the owner reads and ends every Drop In, a member only their own; the owner alone deletes a record', async () => {
   const sim = await withDropIn();
   const minhs = (await sim.start()).body.id;
   await sim.end(minhs);
@@ -362,15 +362,6 @@ test('the owner and the admins read and end every Drop In, a member only their o
   expect((await sim.record(linhs)).status).toBe(404);
   expect((await sim.remove(linhs)).status).toBe(404);
   expect((await sim.list()).map((record) => record.id)).toEqual([minhs]);
-});
-
-test("an admin ends anyone's, and reads every record", async () => {
-  const sim = await withDropIn();
-  const linhs = (await sim.start(sim.linh.access)).body.id;
-  const members = `/app/v1/homes/${sim.home}/members/${sim.minhId}`;
-  await sim.send('PATCH', members, { token: sim.linh.access, json: { role: 'admin' } });
-  expect((await sim.list(sim.minh.access)).map((record) => record.id)).toEqual([linhs]);
-  expect((await sim.end(linhs, sim.minh.access)).body.end_reason).toBe('user');
 });
 
 test('the records come in pages, the newest first', async () => {

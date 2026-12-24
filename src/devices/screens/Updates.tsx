@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 
-import { mayManage } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage, Refused, type ProblemCode } from '@/src/shared/cloud';
 import {
@@ -71,8 +70,8 @@ export function RequiredUpdate({ device, name }: { device: App.Device; name: str
  * The device's updates, for a device that updates itself, which reports them (ADR-0016, decision
  * 9, and ADR-0017 of ai-platform): whether it is up to date, the version that its channel offers,
  * with its release notes, which open in the system's browser, and its install, as it waits, goes
- * or failed; then its automatic updates and its channel. The owner and admins install, cancel and
- * change only what the device takes now (`offers`); others see the same, with no controls.
+ * or failed; then its automatic updates and its channel. The owner and the members install, cancel
+ * and change only what the device takes now (`offers`).
  */
 export function Updates({
   home,
@@ -94,8 +93,7 @@ export function Updates({
   const request = useUpdateRequest(home.id, device.id);
   const { update } = device;
   if (!updatesItself(update)) return null;
-  const manages = mayManage(home.role);
-  const offer = offers(device, manages);
+  const offer = offers(device);
   const pending = request.isPending ? request.variables : undefined;
   // The automatic updates asked for, while the device is asked: no other request meanwhile.
   const switching = pending?.action === 'configure' ? pending.changes.automatic : undefined;
@@ -162,7 +160,7 @@ export function Updates({
           ask={ask}
         />
       )}
-      {manages && !device.connected && takesRequests(device) && (
+      {!device.connected && takesRequests(device) && (
         <Text variant="caption" ink="textMuted">
           {text('devices.update.offline')}
         </Text>
@@ -306,7 +304,7 @@ function InstallState({ install, name }: { install: App.Install; name: string })
 }
 
 /**
- * The channel that the device follows. The owner and admins choose among the device's channels,
+ * The channel that the device follows. The owner and the members choose among the device's channels,
  * with a warning before any but `stable`, whose software is tested less; leaving one never
  * downgrades the device, which the page says (ADR-0016, decision 9). A channel that the app does
  * not know shows by its code.

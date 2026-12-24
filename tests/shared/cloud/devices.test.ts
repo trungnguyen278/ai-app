@@ -36,14 +36,6 @@ async function withHome(settings: Partial<SimulatedSettings> = MANY) {
     return joined.body.member_id as string;
   }
 
-  async function makeAdmin(member: string): Promise<void> {
-    const changed = await sim.send('PATCH', `/app/v1/homes/${home}/members/${member}`, {
-      token: linh.access,
-      json: { role: 'admin' },
-    });
-    expect(changed.status).toBe(200);
-  }
-
   async function challenge(token = linh.access, homeId = home) {
     return sim.send('POST', `/app/v1/homes/${homeId}/device-challenges`, { token });
   }
@@ -85,7 +77,6 @@ async function withHome(settings: Partial<SimulatedSettings> = MANY) {
     home,
     minhMember,
     join,
-    makeAdmin,
     challenge,
     nonce,
     register,
@@ -294,11 +285,9 @@ test("the device's identifier is read in any case, and written in lower case", a
 });
 
 test('a registration that names no challenge of the home and the account is not kept', async () => {
-  const { nonce, register, newKey, minh, minhMember, makeAdmin, linh, createHome } =
-    await withHome();
+  const { nonce, register, newKey, minh, linh, createHome } = await withHome();
   const device = robot(1);
   const other = (await createHome(linh.access)).body.id as string;
-  await makeAdmin(minhMember);
   const refusals = [
     'not.a.registration',
     'eyJ.e30.AA',
@@ -345,55 +334,33 @@ test('a challenge lasts its lifetime, as it says', async () => {
 });
 
 test('challenges are limited for each account, and the limit says how long to wait', async () => {
-  const { challenge, later, minh, minhMember, makeAdmin } = await withHome({});
+  const { challenge, later, minh } = await withHome({});
   const { limit, period } = SETTINGS.challenge_rate;
   for (let index = 0; index < limit; index++) expect((await challenge()).status).toBe(201);
   const refused = await challenge();
   expect([refused.status, refused.headers['retry-after']]).toEqual([429, String(period)]);
-  await makeAdmin(minhMember);
   expect((await challenge(minh.access)).status).toBe(201);
   later(period);
   expect((await challenge()).status).toBe(201);
 });
 
-test('a member sees the devices, and cannot add, rename or remove one', async () => {
+// Since the app API 1.18 the members manage the devices, as the owner (ai-platform ADR-0028).
+test('a member sees, adds, renames and removes the devices, as the owner', async () => {
   const sim = await withHome();
+  await sim.add(robot(2));
   const device = robot(1);
-  await sim.add(device);
   const member = { token: sim.minh.access };
+  const registration = device.register(await sim.nonce(sim.minh.access), SERVER);
+  expect((await sim.register(registration, member)).status).toBe(201);
   const listed = await sim.send('GET', sim.devices(), member);
-  expect((listed.body.devices as Body[]).map((each) => each.id)).toEqual([device.id]);
-  expect((await sim.send('GET', `${sim.devices()}/${device.id}`, member)).status).toBe(200);
-  const role = [403, '/app/v1/problems/role_required'];
-  expect(problemOf(await sim.challenge(sim.minh.access))).toEqual(role);
-  const registration = device.register(await sim.nonce(), SERVER);
-  expect(problemOf(await sim.register(registration, { token: sim.minh.access }))).toEqual(role);
+  expect((listed.body.devices as Body[]).map((each) => each.id)).toContain(device.id);
   const rename = await sim.send('PATCH', `${sim.devices()}/${device.id}`, {
     ...member,
     json: { name: 'Bi' },
   });
-  expect(problemOf(rename)).toEqual(role);
+  expect([rename.status, rename.body.name]).toEqual([200, 'Bi']);
   const remove = await sim.send('DELETE', `${sim.devices()}/${device.id}`, member);
-  expect(problemOf(remove)).toEqual(role);
-  // The challenge Linh got is still hers.
-  expect((await sim.register(registration)).status).toBe(200);
-});
-
-test('a retry gets its first answer before the role is checked, as ai-cloud answers it', async () => {
-  const sim = await withHome();
-  await sim.makeAdmin(sim.minhMember);
-  const device = robot(1);
-  const key = sim.newKey();
-  const registration = device.register(await sim.nonce(sim.minh.access), SERVER);
-  expect((await sim.register(registration, { key, token: sim.minh.access })).status).toBe(201);
-  // Linh makes Minh a member again while his answer is lost.
-  const demoted = await sim.send('PATCH', `/app/v1/homes/${sim.home}/members/${sim.minhMember}`, {
-    token: sim.linh.access,
-    json: { role: 'member' },
-  });
-  expect(demoted.status).toBe(200);
-  const retry = await sim.register(registration, { key, token: sim.minh.access });
-  expect([retry.status, retry.body.id]).toEqual([201, device.id]);
+  expect(remove.status).toBe(204);
 });
 
 test('someone outside the home learns nothing of its devices', async () => {
@@ -570,7 +537,6 @@ test('removing a device forgets its key, its name, and the answers that showed i
 
 test('a person who leaves takes their challenges, and their answers, with them', async () => {
   const sim = await withHome();
-  await sim.makeAdmin(sim.minhMember);
   const device = robot(1);
   const unused = await sim.nonce(sim.minh.access);
   // Minh's own home, whose challenge stays his.
@@ -581,7 +547,7 @@ test('a person who leaves takes their challenges, and their answers, with them',
   expect((await sim.register(registration, { key, token: sim.minh.access })).status).toBe(201);
   const leave = `/app/v1/homes/${sim.home}/members/${sim.minhMember}`;
   expect((await sim.send('DELETE', leave, { token: sim.minh.access })).status).toBe(204);
-  await sim.makeAdmin(await sim.join(sim.minh.access));
+  await sim.join(sim.minh.access);
   // The device stays in the home, but what Minh did before is no longer his.
   const retry = await sim.register(registration, { key, token: sim.minh.access });
   expect(problemOf(retry)).toEqual(INVALID);

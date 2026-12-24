@@ -488,7 +488,7 @@ describe('the records', () => {
     await lookBack(bi, { who: 'minh' });
     expect(await screen.findByText(`${v('Minh')} dropped in on ${v('Bi')}`)).toBeOnTheScreen();
     expect(
-      screen.getByText("You see your own Drop Ins. The owner and admins see everyone's."),
+      screen.getByText("You see your own Drop Ins. The owner sees everyone's."),
     ).toBeOnTheScreen();
     expect(screen.queryByText(`${v('Linh')} dropped in on ${v('Bi')}`)).toBeNull();
     expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
