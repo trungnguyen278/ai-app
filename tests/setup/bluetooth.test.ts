@@ -36,9 +36,10 @@ class DeviceCentral implements Central {
   readonly calls: Call[] = [];
   /** Steps of connecting that do not go through. */
   hold: Partial<Record<'connect' | 'prepare' | 'indicate' | 'write' | 'disconnect', Hold>> = {};
-  /** The devices whose writes the central never settles, as react-native-ble-manager does on
-   * Android once a device refused one for its authentication. */
-  readonly unsettled = new Set<string>();
+  /** How the central settles the writes to some devices: never, as an Android stack may
+   * (RxAndroidBle's BleGattCallbackTimeoutException); or with a refusal, as react-native-ble-manager
+   * does from 13.0.2 when the device refused a write for its authentication. */
+  readonly writes = new Map<string, 'unsettled' | 'refused'>();
   private readonly links = new Map<string, Link>();
   private readonly values = new Set<(value: CentralValue) => void>();
   private readonly disconnections = new Set<(id: string) => void>();
@@ -101,7 +102,9 @@ class DeviceCentral implements Central {
   ): Promise<void> {
     this.calls.push({ op: 'write', id, service, characteristic, length: value.length, size });
     await this.held('write');
-    if (this.unsettled.has(id)) await new Promise<never>(() => undefined);
+    const settled = this.writes.get(id);
+    if (settled === 'unsettled') await new Promise<never>(() => undefined);
+    if (settled === 'refused') throw new Error(`Error writing ${characteristic} status=5`);
     await this.link(id).write(value);
   }
 
@@ -232,12 +235,31 @@ describe('the Bluetooth radio', () => {
     const found = await world({ devices: [{}, {}] });
     const [stuck, own] = found.devices;
     const central = new DeviceCentral(found.devices);
-    central.unsettled.add(stuck.id);
+    central.writes.set(stuck.id, 'unsettled');
     const radio = new BluetoothRadio(central, { connect_timeout: 1, write_timeout: 0.05 });
     const { flow } = found.start({ radio });
     expect((await scan(flow, own)).step).toBe('networks');
     // Its hello was written, and never confirmed: the link ended.
     expect(central.ops(stuck.id)).toEqual([
+      'connect',
+      'prepare',
+      'indicate',
+      'write',
+      'disconnect',
+    ]);
+    await flow.close();
+  });
+
+  test('a device that refuses a write is let go at once, and the code tried on the next', async () => {
+    const found = await world({ devices: [{}, {}] });
+    const [refusing, own] = found.devices;
+    const central = new DeviceCentral(found.devices);
+    central.writes.set(refusing.id, 'refused');
+    // A write's time far beyond the test's own: the refusal alone ends the first link.
+    const radio = new BluetoothRadio(central, { connect_timeout: 1, write_timeout: 3600 });
+    const { flow } = found.start({ radio });
+    expect((await scan(flow, own)).step).toBe('networks');
+    expect(central.ops(refusing.id)).toEqual([
       'connect',
       'prepare',
       'indicate',

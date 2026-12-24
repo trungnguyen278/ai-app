@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (delegated to the developer, 2026-11-12)
 - **Date:** 2026-11-21
+- **Revised:** 2026-12-24, for react-native-ble-manager 14.1.0, which the app now uses in place of 13.0.1: from 13.0.2 the library settles an Android write that the device refused, whatever its status, with an error, and moves its queue on (innoveit/react-native-ble-manager#1464, which closed #1463). That is no longer the reason for the timer on each write, in the Decision, nor a negative consequence. The timer stays, with its value, for a write that the phone's stack never calls back on: RxAndroidBle takes it for the Android stack's misbehaviour and ends it after 30 seconds by default (`BleGattCallbackTimeoutException`, 1.19.1), and the library, which has no timer of its own, lets it go only once the link ends. 14.0.0's breaking change, `isPeripheralConnected`, is in a call that the app does not make.
 
 ## Context
 

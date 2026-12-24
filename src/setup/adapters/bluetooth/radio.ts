@@ -103,9 +103,10 @@ class BluetoothLink implements Link {
       throw new RangeError('a fragment longer than one write');
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // A write the device does not confirm ends the link, which lets the central's write go: on
-    // Android, react-native-ble-manager never settles one that the device refused for its
-    // authentication (innoveit/react-native-ble-manager#1463), and its disconnection settles it.
+    // A write that nothing confirms ends the link, which lets the central's write go: an Android
+    // stack may never call back on a write that it sent, as RxAndroidBle's
+    // BleGattCallbackTimeoutException says, and react-native-ble-manager's queue then waits for
+    // the link's end, which fails the write.
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new Error('the device did not confirm a write in time'));
