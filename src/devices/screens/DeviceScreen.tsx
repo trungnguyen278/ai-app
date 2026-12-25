@@ -46,15 +46,16 @@ import {
 } from '../services/devices';
 import { DropIn } from './DropIn';
 import { useDeviceNames } from './names';
+import { Network } from './Network';
 import { RequiredUpdate, Updates } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
- * online, an update that the cloud requires, what it is, its Drop In, its updates, and renaming
- * it and removing it from the home, for everyone in it (the app API 1.18). Two devices may share a name:
- * their pages tell them apart. While the device updates, or must, the page reads it again every
- * `update_poll` seconds, to follow its install, and so for a while after a request whose outcome
- * may come later (the app API 1.13, Updating a device).
+ * online, an update that the cloud requires, what it is, its Wi-Fi network, its Drop In, its
+ * updates, and renaming it and removing it from the home, for everyone in it (the app API 1.19).
+ * Two devices may share a name: their pages tell them apart. While the device updates, or must,
+ * the page reads it again every `update_poll` seconds, to follow its install, and so for a while
+ * after a request whose outcome may come later (the app API 1.13, Updating a device).
  */
 export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: string }) {
   return <OneHome homeId={homeId}>{(home) => <Device home={home} deviceId={deviceId} />}</OneHome>;
@@ -188,6 +189,7 @@ function DeviceView({
       </View>
       {device.update?.required === true && <RequiredUpdate device={device} name={name} />}
       <About device={device} />
+      <Network home={home} device={device} name={name} onLater={onLater} />
       <DropIn home={home} device={device} name={name} onLater={onLater} />
       <Updates home={home} device={device} name={name} checking={checking} onLater={onLater} />
       <Remove home={home} device={device} name={name} />

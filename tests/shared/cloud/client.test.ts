@@ -719,6 +719,42 @@ test("a device's Drop In setting: its path and body, with no key, the device as 
   expect([unavailable.status, unavailable.is('drop_in_unavailable')]).toEqual([409, true]);
 });
 
+test('opening set-up on a device: its path, with no body and no key, the device as it answers, and its refusals', async () => {
+  const { person, spy, cloud } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  const robot = new Robot(ROBOT);
+  await client.registerDevice(home.id, {
+    registration: await registration(client, home.id, robot),
+  });
+  let opens = 0;
+  const session: DeviceSession = {
+    openSetup: async () => {
+      opens += 1;
+      return { setup: { open: true } };
+    },
+  };
+  const hello = { ...HELLO, link: '3.16', setup: { open: false } };
+  expect(cloud.connectDevice(robot.key, hello, session)).toBe('hello');
+  const opened = await client.openSetup(home.id, ROBOT);
+  const request = spy.requests.at(-1)!;
+  expect([request.method, request.target, request.body]).toEqual([
+    'POST',
+    `/app/v1/homes/${home.id}/devices/${ROBOT}:openSetup`,
+    undefined,
+  ]);
+  // It is idempotent, as an update request is relayed: no key, and the app reads the device.
+  expect(request.headers['idempotency-key']).toBeUndefined();
+  expect([opened.id, opened.setup]).toEqual([ROBOT, { open: true }]);
+  expect(opens).toBe(1);
+  cloud.disconnectDevice(robot.key);
+  const closed = (await refusal(client.openSetup(home.id, ROBOT))) as Refused;
+  expect([closed.status, closed.is('device_not_connected')]).toEqual([409, true]);
+  cloud.connectDevice(robot.key, { ...hello, link: '3.15' }, session);
+  const unsupported = (await refusal(client.openSetup(home.id, ROBOT))) as Refused;
+  expect([unsupported.status, unsupported.is('device_unsupported')]).toEqual([409, true]);
+});
+
 test('Drop Ins: their paths, bodies and keys, a start whose answer was lost, the records, and the refusals', async () => {
   const { person, spy, cloud, delays } = setUp();
   const { client } = await person('Linh');

@@ -176,15 +176,25 @@ export interface Release {
 
 /** What a device says in its hello (the cloud link, Hello): what it is, the version of the cloud
  *  link that it speaks, its updates, which only a device that updates itself reports, its Drop
- *  In setting, which only a device that takes Drop Ins reports, and the safety classes that its
- *  owner allows. */
+ *  In setting, which only a device that takes Drop Ins reports, the safety classes that its
+ *  owner allows, and its set-up, which only a device that opens set-up on request reports. */
 export interface Hello extends Description {
   link: string;
   update?: UpdateReport;
   drop_in?: DropInReport;
   /** None, when absent (SEC-8, SEC-9). */
   allowed_classes?: string[];
+  setup?: SetupReport;
 }
+
+/** Whether set-up is open on a device, as it reports it (the cloud link 3.16, Opening set-up). */
+export interface SetupReport {
+  open: boolean;
+}
+
+/** A device's answer to `setup.open`: its set-up as the request leaves it, open, in a
+ *  `device.changed`, or an `error` with its code (the cloud link 3.16, Opening set-up). */
+export type SetupAnswer = { setup: SetupReport } | { error: string };
 
 /** A device's Drop In setting, as it reports it (the cloud link 3.15, Drop In). The simulated
  *  cloud gives no choice back to a device that lost its data, so it reads no `default`. */
@@ -260,13 +270,15 @@ export type UpdateAnswer = { update: UpdateReport } | { error: string };
  * anything: an update request, which a device that does not update itself answers
  * `not_supported`, as one that lacks `answer` does; `drop_in.configure`, which one that takes
  * no Drop In answers so, as one that lacks `configureDropIn` does; a Drop In, which such a
- * device refuses so, as one that lacks `startDropIn` does, and its `conversation.end`; an update
- * notice; and the `bye` that ends the session.
+ * device refuses so, as one that lacks `startDropIn` does, and its `conversation.end`;
+ * `setup.open`, which one that does not open set-up on request answers `not_supported`, as one
+ * that lacks `openSetup` does; an update notice; and the `bye` that ends the session.
  */
 export interface DeviceSession {
   answer?(request: UpdateRequest): Promise<UpdateAnswer>;
   configureDropIn?(on: boolean): Promise<DropInAnswer>;
   startDropIn?(start: DropInStart): Promise<DropInJoin>;
+  openSetup?(): Promise<SetupAnswer>;
   endConversation?(conversation: string, reason: string): void;
   notice?(channel: string, version: string): void;
   bye?(reason: string): void;
@@ -292,6 +304,9 @@ export interface Device {
   dropIn?: DropInReport;
   /** The safety classes that its owner allows, as its latest hello said. */
   allowedClasses?: readonly string[];
+  /** Whether set-up is open on it, as its latest hello or `device.changed` reported it: absent
+   *  when its latest hello carried no `setup`. */
+  setup?: boolean;
   /** Whether its control channel is open now. */
   connected: boolean;
   /** Its side of the session open now, if one is. */

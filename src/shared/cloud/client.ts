@@ -551,6 +551,22 @@ export class CloudClient {
   }
 
   /**
+   * Ask a device to open set-up, for the owner and the members, so that it can be given another
+   * network (the app API 1.19, Opening set-up). The cloud relays it as an update request, and
+   * answers with the device, whose `setup` says that set-up is open; asked again, it answers the
+   * same. The person then reads the code on the device's screen.
+   */
+  async openSetup(homeId: string, deviceId: string): Promise<App.Device> {
+    return this.body({
+      operation: 'openSetup',
+      method: 'POST',
+      path: `${API}/homes/${segment(homeId)}/devices/${segment(deviceId)}:openSetup`,
+      success: [200],
+      answer: 'device',
+    });
+  }
+
+  /**
    * Drop in on a device, for anyone in the home (the app API 1.17, Dropping in: Starting one).
    * The cloud opens it on the device, and answers once the device has joined the room, with the
    * person's own way into it in `media`. A retry with the same key gets the same Drop In.

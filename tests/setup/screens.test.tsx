@@ -6,7 +6,7 @@ import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { createRef } from 'react';
-import { AppState, Linking, type AppStateStatus } from 'react-native';
+import { AppState, Linking, Text, type AppStateStatus } from 'react-native';
 
 import { MemorySecrets } from '@/src/account';
 import { devicesOf, useDevices } from '@/src/devices';
@@ -125,6 +125,7 @@ function arriving() {
       reportUpdate: (key, update) => later.cloud?.reportUpdate(key, update),
       reportDropIn: (key, dropIn) => later.cloud?.reportDropIn(key, dropIn),
       reportAllowedClasses: (key, classes) => later.cloud?.reportAllowedClasses(key, classes),
+      reportSetup: (key, setup) => later.cloud?.reportSetup(key, setup),
       endConversation: (key, conversation, reason) =>
         later.cloud?.endConversation(key, conversation, reason),
       channelFile: (channel) => later.cloud?.channelFile(channel),
@@ -484,6 +485,139 @@ describe('adding a device', () => {
 });
 
 // Since the app API 1.18 the members add devices, as the owner (ai-platform ADR-0028).
+// The app API 1.19 and set-up 2.3: set-up opened from a device's page, to give it another network.
+describe('another network, for a device chosen on its page', () => {
+  /** Linh's robot, added to her home, then in set-up again, as the cloud opens it; the screen
+   * that its page opens, for it; and its set-up, as its page under the screen shows it, which
+   * `leave` leaves alone, as the stack takes the screen away. */
+  async function chosen(queries = newQueryClient(runtimeSettings().queries)) {
+    const made = await world({ devices: [{ joined: 'Quán cà phê' }, {}] });
+    const [device] = made.devices;
+    await scan(made.start().flow, device);
+    const id = device.id.toLowerCase();
+    await made.api.openSetup(made.home.id, id);
+    const cloud = failing(made.cloud);
+    const tree = (setUp: boolean) => (
+      <Account transport={cloud.transport} secrets={made.secrets} queries={queries}>
+        <RadioProvider radio={made.radio}>
+          {setUp && <SetupScreen homeId={made.home.id} deviceId={id} />}
+        </RadioProvider>
+        <SetupShown homeId={made.home.id} deviceId={id} />
+      </Account>
+    );
+    await renderScreen(tree(true));
+    const title = `A new Wi-Fi network for ${isolated('Robot')}`;
+    expect(await screen.findByRole('header', { name: title }, LONG)).toBeOnTheScreen();
+    const leave = () => screen.rerender(tree(false));
+    return {
+      made,
+      device,
+      cloud,
+      queries,
+      title,
+      leave,
+      page: `/homes/${made.home.id}/devices/${id}`,
+    };
+  }
+
+  /** The device's set-up, as its page shows it from the home's devices. */
+  function SetupShown({ homeId, deviceId }: { homeId: string; deviceId: string }) {
+    const device = useDevices(homeId).data?.find((each) => each.id === deviceId);
+    if (device === undefined) return null;
+    return <Text>{device.setup?.open === true ? 'Set-up open' : 'Set-up closed'}</Text>;
+  }
+
+  test.each(['homes', 'devices'] as const)(
+    'a read of the %s that fails: it stays, under the notice',
+    async (read) => {
+      const { cloud, queries, title } = await chosen(untried());
+      cloud.down.add(read);
+      await readAgain(queries);
+      expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
+      expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+    },
+  );
+
+  // A link may name a device that the home does not have, or no longer has.
+  test('for a device that the home does not have, under no name', async () => {
+    const made = await world({ devices: [{}] });
+    await renderScreen(
+      <Account transport={made.cloud} secrets={made.secrets}>
+        <RadioProvider radio={made.radio}>
+          <SetupScreen homeId={made.home.id} deviceId="8f0d1f43-5a52-4f3a-9a3e-7f4c0a6d2b11" />
+        </RadioProvider>
+      </Account>,
+    );
+    const title = 'A new Wi-Fi network for this device';
+    expect(await screen.findByRole('header', { name: title }, LONG)).toBeOnTheScreen();
+  });
+
+  test('under its name: its code, its networks, and Done back to its page', async () => {
+    const { made, device, page } = await chosen();
+    expect(
+      screen.getByText(
+        'Keep this phone close to the device. Once set-up is open on it, its screen shows a QR code for set-up.',
+      ),
+    ).toBeOnTheScreen();
+    await toCamera();
+    await show(qrOf(device));
+    await fireEvent.press(await screen.findByRole('button', row('Quán cà phê', 'Saved'), LONG));
+    expect(await screen.findByRole('header', { name: 'New network' }, LONG)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    // Opened with nothing below it: its page.
+    jest.mocked(router.canGoBack).mockReturnValueOnce(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(router.replace).toHaveBeenCalledWith(page);
+    expect(made.devices[1].bound).toBe(false);
+  });
+
+  // The app API's setup-open.json: once the device has closed set-up, the app reads it.
+  test('left on its new network: its page reads it again, set-up closed', async () => {
+    const { device, cloud, leave } = await chosen();
+    expect(screen.getByText('Set-up open')).toBeOnTheScreen();
+    await toCamera();
+    await show(qrOf(device));
+    await fireEvent.press(await screen.findByRole('button', row('Quán cà phê', 'Saved'), LONG));
+    expect(await screen.findByRole('header', { name: 'New network' }, LONG)).toBeTruthy();
+    const read = cloud.reads('devices');
+    expect(screen.getByText('Set-up open')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    await leave();
+    expect(await screen.findByText('Set-up closed')).toBeOnTheScreen();
+    expect(cloud.reads('devices')).toBe(read + 1);
+  });
+
+  test("another device's code: said, that device left in set-up, and the code asked for again", async () => {
+    const { made } = await chosen();
+    const other = made.devices[1];
+    await toCamera();
+    await show(qrOf(other));
+    expect(
+      await screen.findByText(
+        'That code belongs to another device. Scan or type the code on the device whose network you are changing.',
+        undefined,
+        LONG,
+      ),
+    ).toBeOnTheScreen();
+    await waitFor(() => expect(other.advertising).toBe(true));
+    expect(other.bound).toBe(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(camera.report).toBeDefined());
+  });
+
+  test('closing after a failure with no way on goes back to its page', async () => {
+    const { page } = await chosen();
+    await toCamera();
+    await show('setup:99:1A2B:12345678');
+    // Opened with nothing below it.
+    jest.mocked(router.canGoBack).mockReturnValueOnce(false);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Close' }));
+    expect(router.replace).toHaveBeenCalledWith(page);
+  });
+});
+
 test('a member adds a device, as the owner', async () => {
   const made = await world();
   const minh = await signedIn('Minh', made.cloud);

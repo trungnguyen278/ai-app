@@ -68,13 +68,17 @@ export async function world(options: WorldOptions = {}) {
   };
 }
 
-/** A flow for `home`, as `api` speaks, and every step it takes. */
+/** A flow for `home`, as `api` speaks, and every step it takes; for the `device` chosen on its
+ * page, if any. */
 export function starter(defaultRadio: Radio, defaultApi: CloudClient, defaultHome: App.Home) {
-  return (overrides: { radio?: Radio; api?: CloudClient; home?: App.Home } = {}) => {
+  return (
+    overrides: { radio?: Radio; api?: CloudClient; home?: App.Home; device?: string } = {},
+  ) => {
     const flow = new SetupFlow({
       radio: overrides.radio ?? defaultRadio,
       cloud: overrides.api ?? defaultApi,
       home: overrides.home ?? defaultHome,
+      device: overrides.device,
       session: { random: cryptoRandom, settings: SETTINGS },
       kindName: (kind) => `A ${kind}`,
     });

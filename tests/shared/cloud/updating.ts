@@ -9,6 +9,7 @@ import type {
   DropInAnswer,
   DropInJoin,
   DropInStart,
+  SetupAnswer,
   UpdateAnswer,
   UpdateRequest,
 } from '@/src/shared/cloud';
@@ -34,8 +35,9 @@ export function stable(
 }
 
 /** The device's side of its session: it notes what the cloud tells it and asks of it, and
- *  answers as `reply` does, its Drop In setting as `dropInReply` does, and a Drop In's start
- *  as `joinReply` does, which joins. */
+ *  answers as `reply` does, its Drop In setting as `dropInReply` does, a Drop In's start
+ *  as `joinReply` does, which joins, and a request to open set-up as `setupReply` does, which
+ *  opens it. */
 export class Session implements DeviceSession {
   readonly asked: UpdateRequest[] = [];
   readonly notices: [string, string][] = [];
@@ -46,6 +48,9 @@ export class Session implements DeviceSession {
   readonly starts: DropInStart[] = [];
   readonly ends: [string, string][] = [];
   joinReply: (start: DropInStart) => Promise<DropInJoin> = async () => ({ joined: true });
+  /** How many times the cloud asked it to open set-up. */
+  setupOpens = 0;
+  setupReply: () => Promise<SetupAnswer> = async () => ({ setup: { open: true } });
 
   answer(request: UpdateRequest): Promise<UpdateAnswer> {
     this.asked.push(request);
@@ -60,6 +65,11 @@ export class Session implements DeviceSession {
   startDropIn(start: DropInStart): Promise<DropInJoin> {
     this.starts.push(start);
     return this.joinReply(start);
+  }
+
+  openSetup(): Promise<SetupAnswer> {
+    this.setupOpens += 1;
+    return this.setupReply();
   }
 
   endConversation(conversation: string, reason: string): void {

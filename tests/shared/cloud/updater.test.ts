@@ -3,8 +3,9 @@
 // Update requests and Update required) and the update channels (Choosing a release, Changing
 // channel), with the simulated cloud: what it reports, how it installs, step by step, what it
 // answers to each request, and what it does when the cloud requires an update; and the Drop Ins
-// that it takes and ends (the cloud link 3.15, Drop In).
-import { nextVersion, SimulatedUpdater } from '@/src/shared/cloud';
+// that it takes and ends (the cloud link 3.15, Drop In); and its set-up, which it reports, and
+// which the cloud asks it to open (the cloud link 3.16, Opening set-up).
+import { nextVersion, SimulatedUpdater, type SetupAnswer } from '@/src/shared/cloud';
 
 import { type Body } from './simulated';
 import { ID, stable, withRobot } from './updating';
@@ -43,8 +44,12 @@ class Clock {
 
 const STEP = 2;
 
-/** Linh's robot, which updates itself, on 0.6.3, with its clock. */
-async function withUpdater(software = '0.6.3') {
+/** Linh's robot, which updates itself, on 0.6.3, with its clock; with `setup`, if it opens
+ *  set-up on request. */
+async function withUpdater(
+  software = '0.6.3',
+  setup?: ConstructorParameters<typeof SimulatedUpdater>[0]['setup'],
+) {
   const sim = await withRobot();
   const clock = new Clock();
   let gone = 0;
@@ -55,6 +60,7 @@ async function withUpdater(software = '0.6.3') {
     step: STEP,
     schedule: clock.schedule,
     onGone: () => (gone += 1),
+    setup,
   });
   return {
     ...sim,
@@ -512,5 +518,35 @@ describe('its Drop Ins (the cloud link 3.15, Drop In)', () => {
     expect(sim.updater.dropInFrom).toBeUndefined();
     expect(sim.gone()).toBe(1);
     expect(await sim.reasonOf(id)).toBe('not_allowed');
+  });
+});
+
+describe('its set-up (the cloud link 3.16, Opening set-up)', () => {
+  test('one that opens set-up on request says in each hello whether it is open, and answers setup.open as its set-up does', async () => {
+    let open = false;
+    const answers: SetupAnswer[] = [{ setup: { open: true } }, { error: 'internal_error' }];
+    const sim = await withUpdater('0.6.3', {
+      get open() {
+        return open;
+      },
+      openSetup: async () => answers.shift()!,
+    });
+    expect(sim.updater.connect()).toBe('hello');
+    expect((await sim.read()).setup).toEqual({ open: false });
+    // Its next hello, once it connects again.
+    open = true;
+    expect(sim.updater.connect()).toBe('hello');
+    expect((await sim.read()).setup).toEqual({ open: true });
+    const path = `${sim.path}:openSetup`;
+    expect((await sim.send('POST', path, { token: sim.linh.access })).status).toBe(200);
+    expect((await sim.send('POST', path, { token: sim.linh.access })).status).toBe(502);
+    expect(answers).toEqual([]);
+  });
+
+  test('one that does not says nothing of it, and has no answer to setup.open', async () => {
+    const sim = await withUpdater();
+    expect(sim.updater.connect()).toBe('hello');
+    expect('setup' in (await sim.read())).toBe(false);
+    expect(sim.updater.openSetup).toBeUndefined();
   });
 });

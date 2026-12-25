@@ -153,6 +153,25 @@ describe("the settings keep to the app API's device_answer_timeout, 10 s at most
   });
 });
 
+describe("the app waits longer than set-up's join_timeout, 60 s at most (2.4, Limits)", () => {
+  // The limit's value is written here as the set-up protocol writes it, so that a wrong constant
+  // fails.
+  const problem = "/setup/answer_timeout must be more than set-up's join_timeout (2.4, Limits)";
+
+  function waiting(seconds: number) {
+    writeFileSync(join(directory, 'local.toml'), `[setup]\nanswer_timeout = ${seconds}\n`);
+    return () => loadSettings('production', directory);
+  }
+
+  test('an app that waits no longer than a device may take stops the build, named', () => {
+    expect(waiting(60)).toThrow(new Error(`configuration: ${problem}`));
+  });
+
+  test('an app that waits a little longer is enough', () => {
+    expect(waiting(60.001)).not.toThrow();
+  });
+});
+
 test('a problem never shows the value', () => {
   writeFileSync(join(directory, 'local.toml'), '[app]\nandroid_package = "s3cr3t!"\n');
   expect(() => loadSettings('production', directory)).toThrow(/^(?!.*s3cr3t).*$/s);

@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { useCloud } from '@/src/account';
-import { useKindNames } from '@/src/devices';
+import { devicesOf, useDeviceName, useKindNames } from '@/src/devices';
 import { HOMES_READ, OneHome } from '@/src/homes';
 import { cryptoRandom } from '@/src/shared/bytes';
 import { useText } from '@/src/shared/catalog';
@@ -25,12 +25,16 @@ import { useRadio } from './RadioProvider';
  * Adding a device to a home, for its owner and members (ADR-0013 of ai-platform): a short
  * explanation, Bluetooth, the device's code, its Wi-Fi network, its name, and then the device,
  * once it is online. Leaving the screen ends the session, and the device stays in set-up.
+ *
+ * With `deviceId`, set-up again on a device of the home, chosen on its page to give it another
+ * Wi-Fi network (the app API 1.19, Opening set-up; set-up 2.3, How the app runs it): the flow goes
+ * on only with that device, and ends on its page.
  */
-export function SetupScreen({ homeId }: { homeId: string }) {
-  return <OneHome homeId={homeId}>{(home) => <Setup home={home} />}</OneHome>;
+export function SetupScreen({ homeId, deviceId }: { homeId: string; deviceId?: string }) {
+  return <OneHome homeId={homeId}>{(home) => <Setup home={home} deviceId={deviceId} />}</OneHome>;
 }
 
-function Setup({ home }: { home: App.Home }) {
+function Setup({ home, deviceId }: { home: App.Home; deviceId: string | undefined }) {
   const radio = useRadio();
   const cloud = useCloud();
   const kindName = useKindNames();
@@ -40,19 +44,34 @@ function Setup({ home }: { home: App.Home }) {
         radio,
         cloud,
         home,
+        device: deviceId,
         session: { random: cryptoRandom, settings: runtimeSettings().setup },
         kindName,
       }),
   );
   useEffect(() => () => void flow.close(), [flow]);
   const step = useSyncExternalStore(flow.subscribe, flow.current);
-  return <Step flow={flow} home={home} step={step} />;
+  return <Step flow={flow} home={home} deviceId={deviceId} step={step} />;
 }
 
-function Step({ flow, home, step }: { flow: SetupFlow; home: App.Home; step: SetupStep }) {
+function Step({
+  flow,
+  home,
+  deviceId,
+  step,
+}: {
+  flow: SetupFlow;
+  home: App.Home;
+  deviceId: string | undefined;
+  step: SetupStep;
+}) {
   switch (step.step) {
     case 'intro':
-      return <Intro flow={flow} home={home} />;
+      return deviceId === undefined ? (
+        <Intro flow={flow} home={home} />
+      ) : (
+        <ChangeIntro flow={flow} homeId={home.id} deviceId={deviceId} />
+      );
     case 'radio':
       return <Radio flow={flow} state={step.state} />;
     case 'code':
@@ -70,9 +89,24 @@ function Step({ flow, home, step }: { flow: SetupFlow; home: App.Home; step: Set
     case 'added':
       return <Added home={home} device={step.device} added={step.added} />;
     case 'moved':
-      return <Moved homeId={step.homeId} deviceId={step.deviceId} network={step.network} />;
+      return (
+        <Moved
+          homeId={step.homeId}
+          deviceId={step.deviceId}
+          network={step.network}
+          fromPage={deviceId !== undefined}
+        />
+      );
     case 'failed':
-      return <Failed flow={flow} homeId={home.id} step={step} />;
+      return (
+        <Failed
+          flow={flow}
+          above={
+            deviceId === undefined ? `/homes/${home.id}` : `/homes/${home.id}/devices/${deviceId}`
+          }
+          step={step}
+        />
+      );
   }
 }
 
@@ -89,6 +123,34 @@ function Intro({ flow, home }: { flow: SetupFlow; home: App.Home }) {
       <Outdated reads={[HOMES_READ]} />
       <Text variant="title">{text('setup.intro.title', { home: home.name })}</Text>
       <Text>{text('setup.intro.lead')}</Text>
+      <Text ink="textMuted">{text('setup.intro.bluetooth')}</Text>
+      <Button label={text('setup.continue')} onPress={() => void flow.begin()} />
+    </Screen>
+  );
+}
+
+/** The same, for a device of the home that is given another network: under its name, once its
+ * home's devices are read. */
+function ChangeIntro({
+  flow,
+  homeId,
+  deviceId,
+}: {
+  flow: SetupFlow;
+  homeId: string;
+  deviceId: string;
+}) {
+  const text = useText();
+  const name = useDeviceName(homeId, deviceId);
+  return (
+    <Screen scroll style={styles.page}>
+      <Outdated reads={[HOMES_READ, { queryKey: devicesOf(homeId) }]} />
+      <Text variant="title">
+        {name === undefined
+          ? text('setup.intro.change.unnamed')
+          : text('setup.intro.change.title', { name })}
+      </Text>
+      <Text>{text('setup.intro.change.lead')}</Text>
       <Text ink="textMuted">{text('setup.intro.bluetooth')}</Text>
       <Button label={text('setup.continue')} onPress={() => void flow.begin()} />
     </Screen>
@@ -253,11 +315,12 @@ function Working({ work }: { work: Extract<SetupStep, { step: 'working' }>['work
 /** What ended set-up, each failure in its own words (ADR-0013, decision 7), and the way on. */
 function Failed({
   flow,
-  homeId,
+  above,
   step,
 }: {
   flow: SetupFlow;
-  homeId: string;
+  /** The page that closing goes back to, when none is behind. */
+  above: string;
   step: Extract<SetupStep, { step: 'failed' }>;
 }) {
   const text = useText();
@@ -273,11 +336,7 @@ function Failed({
       {step.retry ? (
         <Button label={text('setup.retry')} onPress={() => void flow.retry()} />
       ) : (
-        <Button
-          variant="secondary"
-          label={text('setup.close')}
-          onPress={() => goBack(`/homes/${homeId}`)}
-        />
+        <Button variant="secondary" label={text('setup.close')} onPress={() => goBack(above)} />
       )}
     </Screen>
   );

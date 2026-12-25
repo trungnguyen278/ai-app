@@ -13,7 +13,7 @@ import { Alert, type AlertButton } from 'react-native';
 import * as connection from '@/src/shared/cloud/connect';
 
 import { signedIn, simulatedCloud } from './account/render';
-import { Robot } from './shared/cloud/robot';
+import { HELLO, Robot } from './shared/cloud/robot';
 
 // The first render of the router loads every route, which can take a busy machine longer than
 // Jest's 5 seconds.
@@ -110,12 +110,33 @@ async function signedInWithDevice() {
   await fireEvent.changeText(await screen.findByTestId('sign-in-name'), 'Linh');
   await fireEvent.changeText(screen.getByTestId('sign-in-email'), 'linh@example.com');
   await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
-  return { app, home: `/homes/${home.id}`, page: `/homes/${home.id}/devices/${device.id}` };
+  return {
+    app,
+    cloud,
+    robot,
+    home: `/homes/${home.id}`,
+    page: `/homes/${home.id}/devices/${device.id}`,
+  };
 }
 
 test("the main screen shows the home's devices, each leading to its page", async () => {
   const { app, page } = await signedInWithDevice();
   await fireEvent.press(await screen.findByRole('link', { name: /Bi/ }));
+  expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
+  expect(app.getPathname()).toBe(page);
+});
+
+// The app API 1.19, Opening set-up: from the device's page, set-up for that device.
+test("a device's page opens set-up on it, then set-up for it, over its page", async () => {
+  const { app, cloud, robot, page } = await signedInWithDevice();
+  const hello = { ...HELLO, link: '3.16', setup: { open: false } };
+  cloud.connectDevice(robot.key, hello, { openSetup: async () => ({ setup: { open: true } }) });
+  await fireEvent.press(await screen.findByRole('link', { name: /Bi/ }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Change Wi-Fi network' }));
+  const title = 'A new Wi-Fi network for \u2068Bi\u2069';
+  expect(await screen.findByRole('header', { name: title })).toBeOnTheScreen();
+  expect(app.getPathname()).toBe(`${page}/network`);
+  await act(() => router.back());
   expect(await screen.findByDisplayValue('Bi')).toBeOnTheScreen();
   expect(app.getPathname()).toBe(page);
 });
