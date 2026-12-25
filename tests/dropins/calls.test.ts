@@ -2,7 +2,7 @@
 // A Drop In from the app, from its start to its end (the app API 1.17, Dropping in): the steps as
 // the API orders them, the person's hanging up at each, the ways that the room is lost, and one at
 // a time.
-import { Refused, type CloudClient } from '@/src/shared/cloud';
+import { Refused, Waits, type CloudClient } from '@/src/shared/cloud';
 import type { App } from '@/src/shared/protocols';
 
 import { Calls, type Call, type Callee } from '@/src/dropins/services/call';
@@ -111,14 +111,15 @@ function setUp() {
   const media = new FakeMedia(cloud.asked);
   const recorded: Callee[] = [];
   const refused: Callee[] = [];
-  const calls = new Calls(media, {
+  const waits = new Waits();
+  const calls = new Calls(media, waits, {
     recorded: (callee) => void recorded.push(callee),
     refused: (callee) => void refused.push(callee),
   });
   const shown: (Call | null)[] = [];
   calls.subscribe(() => shown.push(calls.call));
   const start = () => calls.start(cloud as unknown as CloudClient, CALLEE);
-  return { cloud, media, calls, recorded, refused, shown, start };
+  return { cloud, media, calls, waits, recorded, refused, shown, start };
 }
 
 const phases = (shown: (Call | null)[]) => shown.map((call) => call?.phase ?? null);
@@ -175,7 +176,7 @@ test('hanging up leaves the room, then ends it in the cloud, with the reason tha
 });
 
 test('a start that the cloud refuses ends at once, with no room, no end and no change to the records', async () => {
-  const { cloud, calls, recorded, refused, start } = setUp();
+  const { cloud, calls, waits, recorded, refused, start } = setUp();
   const error = new Error('device_busy');
   cloud.start = async () => {
     throw error;
@@ -191,11 +192,11 @@ test('a start that the cloud refuses ends at once, with no room, no end and no c
   expect(recorded).toEqual([]);
   // The page is behind what the cloud knows of the device, which is read again; and no wait.
   expect(refused).toEqual([CALLEE]);
-  expect(calls.waitOn(CALLEE.deviceId)).toBeUndefined();
+  expect(waits.on(CALLEE.deviceId, 'startDropIn')).toBeUndefined();
 });
 
 test('a start refused past a rate keeps when to ask again on that device, from when the answer came', async () => {
-  const { cloud, calls, refused, start } = setUp();
+  const { cloud, calls, waits, refused, start } = setUp();
   const now = Date.UTC(2026, 11, 25, 18, 0, 0);
   jest.spyOn(Date, 'now').mockReturnValue(now);
   cloud.start = async () => {
@@ -203,13 +204,14 @@ test('a start refused past a rate keeps when to ask again on that device, from w
   };
   await start();
   expect(refused).toEqual([CALLEE]);
-  expect(calls.waitOn(CALLEE.deviceId)).toEqual({ seconds: 36, until: now + 36_000 });
-  expect(calls.waitOn('another device')).toBeUndefined();
+  expect(waits.on(CALLEE.deviceId, 'startDropIn')).toEqual({ seconds: 36, until: now + 36_000 });
+  expect(waits.on('another device', 'startDropIn')).toBeUndefined();
+  expect(waits.on(CALLEE.deviceId, 'dropInOn')).toBeUndefined();
   // A start that succeeds later leaves the wait as it was, which has passed by then.
   calls.dismiss();
   cloud.start = async () => STARTED;
   await start();
-  expect(calls.waitOn(CALLEE.deviceId)).toEqual({ seconds: 36, until: now + 36_000 });
+  expect(waits.on(CALLEE.deviceId, 'startDropIn')).toEqual({ seconds: 36, until: now + 36_000 });
 });
 
 test('hanging up one that has ended, its screen still shown, changes nothing; once dismissed, the next starts', async () => {

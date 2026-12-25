@@ -128,7 +128,7 @@ export function notice(state: State, device: Device): void {
   const channel = device.update?.channel;
   const { session, description } = device;
   if (session === undefined || description === undefined || channel === undefined) return;
-  if (!speaksSince(device.link, REQUESTS_SINCE)) return;
+  if (!speaksSince(device.sessionLink, REQUESTS_SINCE)) return;
   const offered = choose(state.channels.get(channel), channel, description);
   if (offered === undefined || device.noticed?.has(offered.version)) return;
   const available = device.update?.available;
@@ -163,10 +163,17 @@ export function lowestKey(kind: string, model: string): string {
   return `${kind}\n${model}`;
 }
 
-/** Whether `device` takes update requests: its latest hello speaks the cloud link 3.9 or later,
- *  and carries `update`, which only a device that updates itself sends. */
-export function takesRequests(device: Device): boolean {
-  return device.update !== undefined && speaksSince(device.link, REQUESTS_SINCE);
+/**
+ * Whether `device` takes update requests: its latest session is of the cloud link 3.9 or later,
+ * or, while it is `required`, and so has no session, its latest hello is, which the cloud keeps
+ * as it refuses it; and its latest hello carries `update`, which only a device that updates
+ * itself sends (the app API 1.23, Reading a home's devices: `actions`).
+ */
+export function takesRequests(state: State, device: Device): boolean {
+  const { description } = device;
+  const required = description !== undefined && isRequired(state, description);
+  const link = required ? device.link : device.sessionLink;
+  return device.update !== undefined && speaksSince(link, REQUESTS_SINCE);
 }
 
 /** The device's `update` as the app reads it: absent until its first hello. */
@@ -189,7 +196,7 @@ export function updateAnswer(state: State, device: Device): App.UpdateState | un
     required: isRequired(state, description),
     ...report,
     ...(notes === undefined ? {} : { notes }),
-    ...(takesRequests(device) ? { actions: [...ACTIONS] } : {}),
+    ...(takesRequests(state, device) ? { actions: [...ACTIONS] } : {}),
   };
 }
 
@@ -253,7 +260,7 @@ export async function relay(
   device: Device,
   request: UpdateRequest,
 ) {
-  if (!takesRequests(device)) {
+  if (!takesRequests(context.state, device)) {
     throw typed('device_unsupported', 'the device takes no update request');
   }
   const { session } = device;

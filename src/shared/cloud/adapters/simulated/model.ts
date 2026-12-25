@@ -297,6 +297,14 @@ export interface Device {
   description?: Description;
   /** The version of the cloud link that its latest hello spoke, absent until its first. */
   link?: string;
+  /**
+   * The version of the cloud link of its latest session, absent until a hello opens one: that of
+   * the hello, since the simulated cloud begins each session itself, and resumes none that a cloud
+   * of before began at an older version. A hello that the cloud refuses opens none, and leaves it
+   * as it was. The cloud gives `drop_in`, `setup`, the update fields and `actions` by it, the last
+   * two by `link` while the device is `required` (the app API 1.23).
+   */
+  sessionLink?: string;
   /** Its updates, as its latest hello or `device.changed` reported them. */
   update?: UpdateReport;
   /** Its Drop In setting, as its latest hello or `device.changed` reported it: absent when its
