@@ -45,6 +45,8 @@ interface Run {
   hungUp: boolean;
   /** The room closed before the Drop In was shown under way. */
   roomClosed: boolean;
+  /** Its screen has gone, and so it is forgotten as it ends (`dismiss`). */
+  dismissed: boolean;
 }
 
 /**
@@ -57,8 +59,8 @@ export class Calls {
   private current: Call | null = null;
   private readonly watchers = new Set<() => void>();
 
-  /** `waits` keeps the wait after a start refused past a rate, by device, for the session (the
-   *  app API 1.22, How often a device is asked). */
+  /** `waits` keeps the wait after a start refused past a rate, by device, in memory, while the
+   *  app runs and the session lasts (the app API 1.22, How often a device is asked). */
   constructor(
     private readonly media: Media,
     private readonly waits: Waits,
@@ -89,7 +91,7 @@ export class Calls {
    */
   async start(cloud: CloudClient, callee: Callee): Promise<void> {
     if (this.busy) return;
-    const run: Run = { cloud, callee, hungUp: false, roomClosed: false };
+    const run: Run = { cloud, callee, hungUp: false, roomClosed: false, dismissed: false };
     this.run = run;
     this.show({ phase: 'starting', callee });
     let dropIn: App.DropIn;
@@ -159,11 +161,19 @@ export class Calls {
     }
   }
 
-  /** Forget a Drop In that has ended, once its screen has gone. */
+  /**
+   * Its screen has gone: forget the Drop In, at once if it has ended, or else as it ends, which no
+   * screen shows then. So a Drop In is kept only while its screen shows it, or is about to, as the
+   * screen follows a start; and a page under the screen, which leaves to it what it says, such as
+   * a start refused past a rate, says that itself once the screen has gone (`WaitNotice`).
+   */
   dismiss(): void {
-    if (this.current?.phase !== 'ended') return;
-    this.run = undefined;
-    this.show(null);
+    if (this.current?.phase === 'ended') {
+      this.run = undefined;
+      this.show(null);
+    } else if (this.run !== undefined) {
+      this.run.dismissed = true;
+    }
   }
 
   /**
@@ -206,6 +216,11 @@ export class Calls {
   }
 
   private finish(run: Run, end: CallEnd): void {
+    if (run.dismissed) {
+      this.run = undefined;
+      this.show(null);
+      return;
+    }
     this.show({ phase: 'ended', callee: run.callee, end, hungUp: run.hungUp });
   }
 

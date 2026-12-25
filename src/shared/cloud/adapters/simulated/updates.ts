@@ -143,6 +143,10 @@ export function notice(state: State, device: Device): void {
 // devices), and the cloud link that brings them (Update requests): 3.9.
 const ACTIONS = ['install', 'cancel', 'configure'];
 const REQUESTS_SINCE = [3, 9] as const;
+// The cloud link that brings a device's update fields, `device.changed`'s `update` (Updates):
+// 3.8; and the one that adds `channels` and an install's `waiting_for` to them: 3.9.
+const UPDATE_SINCE = [3, 8] as const;
+const CHANNELS_SINCE = [3, 9] as const;
 
 /** Whether `link`, a version of the cloud link, is `since`, a major and a minor, or later. */
 export function speaksSince(link: string | undefined, since: readonly [number, number]): boolean {
@@ -164,23 +168,61 @@ export function lowestKey(kind: string, model: string): string {
 }
 
 /**
- * Whether `device` takes update requests: its latest session is of the cloud link 3.9 or later,
- * or, while it is `required`, and so has no session, its latest hello is, which the cloud keeps
- * as it refuses it; and its latest hello carries `update`, which only a device that updates
- * itself sends (the app API 1.23, Reading a home's devices: `actions`).
+ * The version of the cloud link by which the app API gives `device`'s update fields and
+ * `actions`: that of its latest session, or, while it is `required`, and so has no session, that
+ * of its latest hello, which the cloud keeps as it refuses it (the app API 1.23, Reading a home's
+ * devices; ai-platform ADR-0035, decision 4).
  */
-export function takesRequests(state: State, device: Device): boolean {
+function givenBy(state: State, device: Device): string | undefined {
   const { description } = device;
   const required = description !== undefined && isRequired(state, description);
-  const link = required ? device.link : device.sessionLink;
-  return device.update !== undefined && speaksSince(link, REQUESTS_SINCE);
+  return required ? device.link : device.sessionLink;
 }
 
-/** The device's `update` as the app reads it: absent until its first hello. */
+/**
+ * Whether `device` takes update requests: `givenBy`'s version is the cloud link 3.9 or later,
+ * and its latest hello carries `update`, which only a device that updates itself sends (the app
+ * API 1.23, Reading a home's devices: `actions`).
+ */
+export function takesRequests(state: State, device: Device): boolean {
+  return device.update !== undefined && speaksSince(givenBy(state, device), REQUESTS_SINCE);
+}
+
+/**
+ * What the app API gives of `report`, a device's update fields as the cloud keeps them, by
+ * `link`, `givenBy`'s version: none before the cloud link 3.8, and neither `channels` nor an
+ * install's `waiting_for` before 3.9 (the app API 1.23, Reading a home's devices: `update`).
+ * The fields that the cloud keeps may come from a hello that it refused, of a later version than
+ * the session that the device had.
+ */
+function givenOf(report: UpdateReport, link: string | undefined): UpdateReport {
+  if (!speaksSince(link, UPDATE_SINCE)) return {};
+  if (speaksSince(link, CHANNELS_SINCE)) return report;
+  const { channel, automatic, available, install } = report;
+  return {
+    ...(channel === undefined ? {} : { channel }),
+    ...(automatic === undefined ? {} : { automatic }),
+    ...(available === undefined ? {} : { available }),
+    ...(install === undefined ? {} : { install: withoutWaitingFor(install) }),
+  };
+}
+
+function withoutWaitingFor(install: InstallReport): InstallReport {
+  const { version, state, progress, error } = install;
+  return {
+    version,
+    state,
+    ...(progress === undefined ? {} : { progress }),
+    ...(error === undefined ? {} : { error }),
+  };
+}
+
+/** The device's `update` as the app reads it: absent until its first hello, and its fields by
+ *  `givenBy`'s version. */
 export function updateAnswer(state: State, device: Device): App.UpdateState | undefined {
   const { description } = device;
   if (description === undefined) return undefined;
-  const report = device.update ?? {};
+  const report = givenOf(device.update ?? {}, givenBy(state, device));
   const notes =
     report.available === undefined || report.channel === undefined
       ? undefined

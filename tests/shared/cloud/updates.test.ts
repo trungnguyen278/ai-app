@@ -21,9 +21,13 @@ describe("a device's update, as the app reads it", () => {
     const sim = await withRobot();
     sim.hello();
     expect((await sim.read()).update).toEqual({ required: false, ...UPDATE, actions: ACTIONS });
-    // A device of the cloud link 3.8 takes none.
+    // A device of the cloud link 3.8 takes none, and gives no `channels`, which come from 3.9.
     sim.hello({ ...UPDATING, link: '3.8' });
-    expect((await sim.read()).update).toEqual({ required: false, ...UPDATE });
+    expect((await sim.read()).update).toEqual({
+      required: false,
+      channel: UPDATE.channel,
+      automatic: UPDATE.automatic,
+    });
     // Nor one whose link the cloud cannot read.
     sim.hello({ ...UPDATING, link: '3' });
     expect('actions' in ((await sim.read()).update as Body)).toBe(false);
@@ -32,6 +36,33 @@ describe("a device's update, as the app reads it", () => {
     expect(((await sim.read()).update as Body).actions).toEqual(ACTIONS);
     sim.hello({ ...UPDATING, link: '4.0' });
     expect(((await sim.read()).update as Body).actions).toEqual(ACTIONS);
+  });
+
+  test("gives the fields that the device reports from the cloud link 3.8, and its channels and an install's waiting_for from 3.9, by the version of its session", async () => {
+    const sim = await withRobot();
+    const install = { version: '0.8.0', state: 'waiting', waiting_for: 'idle', progress: 0 };
+    const update = { ...UPDATE, available: '0.8.0', install };
+    // Before 3.8, which brings them, none.
+    sim.hello({ ...UPDATING, link: '3.7', update });
+    expect((await sim.read()).update).toEqual({ required: false });
+    sim.hello({ ...UPDATING, link: '3.8', update });
+    expect((await sim.read()).update).toEqual({
+      required: false,
+      channel: UPDATE.channel,
+      automatic: UPDATE.automatic,
+      available: '0.8.0',
+      install: { version: '0.8.0', state: 'waiting', progress: 0 },
+    });
+    // An install's other fields come with it, a failure's error among them.
+    const failed = { version: '0.8.0', state: 'failed', error: 'rolled_back' };
+    sim.hello({ ...UPDATING, link: '3.8', update: { ...update, install: failed } });
+    expect(((await sim.read()).update as Body).install).toEqual(failed);
+    sim.hello({ ...UPDATING, link: '3.9', update });
+    expect((await sim.read()).update).toEqual({
+      required: false,
+      ...update,
+      actions: ACTIONS,
+    });
   });
 
   test('drops the fields that the cloud does not know, of the update and of its install', async () => {

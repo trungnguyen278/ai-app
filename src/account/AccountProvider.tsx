@@ -96,7 +96,8 @@ export function useCloud(): CloudClient {
 
 /**
  * The waits that the cloud asked for in this session, after requests that it relays to a device
- * refused past a rate: they outlive the page that met them, and end with the session.
+ * refused past a rate: they outlive the page that met them, and end with the session, or with the
+ * app, which keeps them in memory only; across a restart, the cloud's rate holds a wait.
  */
 export function useWaits(): Waits {
   return useAccount().waits;

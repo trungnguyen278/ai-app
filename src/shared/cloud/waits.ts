@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // The waits that the cloud asked for, after requests that it relays to a device refused past a
-// rate (the app API 1.22, How often a device is asked), kept for the session: a page left and
-// opened again within one still waits, as Android keeps a person's lockout deadline outside the
-// lock screen, by user, and reads it as the screen's view attaches (AOSP frameworks/base, branch
-// main, read 2026-12-25: LockPatternUtils' setLockoutAttemptDeadline and
-// getLockoutAttemptDeadline, KeyguardAbsKeyInputViewController's onViewAttached).
+// rate (the app API 1.22, How often a device is asked), kept in memory while the app runs and the
+// session lasts: a page left and opened again within one still waits, as Android keeps a person's
+// lockout deadline outside the lock screen, by user, and reads it as the screen's view attaches
+// (AOSP frameworks/base, branch main, read 2026-12-25: LockPatternUtils' setLockoutAttemptDeadline
+// and getLockoutAttemptDeadline, KeyguardAbsKeyInputViewController's onViewAttached). Android
+// keeps that deadline in memory too (`mLockoutDeadlines`, on `SystemClock.elapsedRealtime()`).
+// Across a restart here, the cloud's rate holds a wait: the app stopped and opened again within
+// one offers the request, and the cloud refuses it again with what is left, reaching no device.
 import type { RelayWait } from './failures';
 
 /**
@@ -16,9 +19,11 @@ import type { RelayWait } from './failures';
 export type Relayed = 'openSetup' | 'updates' | 'dropInOn' | 'startDropIn';
 
 /**
- * The latest wait for each request on each device, whether or not it has passed, for as long as
- * the session lasts: the session's end clears them all, with what else the cloud gave for it, so
- * that another person signed in on the phone meets none. `useSyncExternalStore` reads it.
+ * The latest wait for each request on each device, whether or not it has passed, in memory, for as
+ * long as the app runs and the session lasts: the session's end clears them all, with what else
+ * the cloud gave for it, so that another person signed in on the phone meets none, and the app's
+ * end forgets them, though the session comes back as it starts again. `useSyncExternalStore`
+ * reads it.
  */
 export class Waits {
   private readonly held = new Map<string, RelayWait>();

@@ -386,24 +386,43 @@ test('hanging up while the app reads a closed room keeps that the person hung up
   expect(calls.call).toMatchObject({ phase: 'ended', hungUp: true });
 });
 
-test('one at a time: no other start while one lasts, and one that has ended is dismissed once its screen goes', async () => {
+test('one at a time: no other start while one lasts, and one dismissed under way is forgotten once it has ended', async () => {
   const { cloud, calls, shown, start } = setUp();
   await start();
   await start();
   expect(cloud.asked.filter((step) => step.startsWith('start'))).toHaveLength(1);
-  // Neither one under way, nor one that is not there, is dismissed.
+  // One under way is kept as its screen goes, until it has ended, which no screen shows then.
   calls.dismiss();
   expect(calls.call?.phase).toBe('live');
   calls.hangUp();
   await flush();
-  calls.dismiss();
   expect(calls.call).toBeNull();
-  expect(phases(shown)).toEqual(['starting', 'live', 'ending', 'ended', null]);
+  expect(phases(shown)).toEqual(['starting', 'live', 'ending', null]);
+  // Nor is one that is not there dismissed, or hung up.
   calls.dismiss();
   calls.hangUp();
-  expect(shown).toHaveLength(5);
+  expect(shown).toHaveLength(4);
   await start();
   expect(calls.call?.phase).toBe('live');
+});
+
+test('its screen gone while it starts, a start refused past a rate is forgotten as it ends, its wait held', async () => {
+  const { cloud, calls, waits, refused, shown, start } = setUp();
+  const answer = later<App.DropIn>();
+  cloud.start = () => answer.promise;
+  const started = start();
+  await flush();
+  // The call screen hangs up as it goes, and then dismisses the Drop In.
+  calls.hangUp();
+  calls.dismiss();
+  expect(calls.call).toEqual({ phase: 'ending', callee: CALLEE, hungUp: true });
+  answer.reject(new Refused('startDropIn', 429, 'about:blank', 36));
+  await started;
+  expect(calls.call).toBeNull();
+  expect(calls.busy).toBe(false);
+  expect(phases(shown)).toEqual(['starting', 'ending', null]);
+  expect(waits.on(CALLEE.deviceId, 'startDropIn')?.seconds).toBe(36);
+  expect(refused).toEqual([CALLEE]);
 });
 
 test('a watcher that unsubscribes hears no more', async () => {

@@ -7,7 +7,7 @@
 import type { DeviceHello } from '@/src/shared/cloud';
 
 import type { Body } from './simulated';
-import { ACTIONS, UPDATING, withRobot } from './updating';
+import { ACTIONS, UPDATE, UPDATING, withRobot } from './updating';
 
 /** A robot of the cloud link 3.16 that updates itself, takes Drop Ins and opens set-up on
  *  request. */
@@ -46,7 +46,7 @@ test('a device whose only hello the cloud refused: its update fields and actions
   expect(update(opened).actions).toEqual(ACTIONS);
 });
 
-test("a device refused after a session of an older version: actions by the refused hello while it is required, by the session's version once it is not", async () => {
+test("a device refused after a session of an older version: its update fields and actions by the refused hello while it is required, by the session's version once it is not", async () => {
   const sim = await withRobot();
   sim.cloud.allowDropIn(true);
   // A session of 3.8, which takes no update request.
@@ -60,11 +60,16 @@ test("a device refused after a session of an older version: actions by the refus
   expect(required.update).toMatchObject({ required: true, actions: ACTIONS });
   expect('drop_in' in required).toBe(false);
   expect('setup' in required).toBe(false);
-  // No longer required, with no session since that of 3.8: no requests until its next one.
+  expect(update(required).channels).toEqual(UPDATE.channels);
+  // No longer required, with no session since that of 3.8: no requests until its next one, and
+  // only the update fields of 3.8, without the refused hello's `channels`, which come from 3.9.
   sim.cloud.setLowest('robot', 'concept-v0', undefined);
   const after = await sim.read();
-  expect(update(after).required).toBe(false);
-  expect('actions' in update(after)).toBe(false);
+  expect(after.update).toEqual({
+    required: false,
+    channel: UPDATE.channel,
+    automatic: UPDATE.automatic,
+  });
   const asked = await sim.ask('installUpdate', { version: '0.8.0' });
   expect([asked.status, asked.body.type]).toEqual([409, '/app/v1/problems/device_unsupported']);
 });
