@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 
 import { useWaits } from '@/src/account';
 import { useText } from '@/src/shared/catalog';
@@ -24,8 +25,25 @@ export function useWait(deviceId: string, request: Relayed): RelayWait | undefin
   );
   useEffect(() => {
     if (wait === undefined) return;
-    const timer = setTimeout(() => setPassed(wait), Math.max(0, wait.until - Date.now()));
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Never longer than the cloud asked for, as what the notice says (`secondsLeft`): `until` is
+    // the phone's clock, which may be set back meanwhile. iOS fires a timer by that clock too
+    // (React Native 0.88.2, RCTTiming's targets are NSDates), so one set before the clock went
+    // back would wait as much longer: the timer is set again as the app comes back to the front,
+    // as it does from the settings where the clock is set.
+    const set = () => {
+      clearTimeout(timer);
+      const left = Math.min(wait.seconds * 1000, wait.until - Date.now());
+      timer = setTimeout(() => setPassed(wait), Math.max(0, left));
+    };
+    set();
+    const watching = AppState.addEventListener('change', (state) => {
+      if (state === 'active') set();
+    });
+    return () => {
+      watching.remove();
+      clearTimeout(timer);
+    };
   }, [wait]);
   return wait === passed ? undefined : wait;
 }
@@ -39,18 +57,21 @@ export function useWait(deviceId: string, request: Relayed): RelayWait | undefin
  * kg_too_many_failed_pin_attempts_dialog_message, branch main, read 2026-12-25): as the refusal
  * gave it, on the page that met it, and what is left of it on a page opened again meanwhile. It
  * does not count down, which a screen reader would say again each second; it goes once the wait
- * has passed, and the request is offered again.
+ * has passed, and the request is offered again. `silent` where another screen says the same
+ * refusal as the notice shows, such as the call screen over the Drop In page: decided as the notice
+ * shows, so that it says nothing either once that screen has gone, when its count would be stale.
  */
-export function WaitNotice({ wait }: { wait: RelayWait }) {
-  return <Said key={wait.until} wait={wait} />;
+export function WaitNotice({ wait, silent = false }: { wait: RelayWait; silent?: boolean }) {
+  return <Said key={wait.until} wait={wait} silent={silent} />;
 }
 
-function Said({ wait }: { wait: RelayWait }) {
+function Said({ wait, silent }: { wait: RelayWait; silent: boolean }) {
   const text = useText();
   const [seconds] = useState(() => secondsLeft(wait, Date.now()));
+  const [unsaid] = useState(silent);
   const { id, count } = waitMessage(seconds);
   return (
-    <Notice role="alert" ink="danger">
+    <Notice role="alert" ink="danger" silent={unsaid}>
       {text(id, { count })}
     </Notice>
   );

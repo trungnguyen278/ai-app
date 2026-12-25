@@ -185,6 +185,10 @@ function Offered({
   // showed refused.
   const wait = useWait(device.id, 'startDropIn');
   const waiting = wait !== undefined;
+  // The call screen covers the page from a start until it is left, which is as long as the Drop In
+  // is kept (`Calls.dismiss`), and says a refusal itself: the page shows the wait that comes
+  // meanwhile unsaid, so that one refusal has one voice, and says one that comes after.
+  const covered = useCall() !== null;
   const offer = offerOf(device);
   return (
     <View style={styles.item}>
@@ -201,7 +205,7 @@ function Offered({
           {text(`dropins.offer.${offer}`)}
         </Text>
       )}
-      {offer === 'ready' && wait !== undefined && <WaitNotice wait={wait} />}
+      {offer === 'ready' && wait !== undefined && <WaitNotice wait={wait} silent={covered} />}
     </View>
   );
 }

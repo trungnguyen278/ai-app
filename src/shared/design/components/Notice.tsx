@@ -20,6 +20,12 @@ export interface NoticeProps extends Omit<
   role: NoticeRole;
   /** What is shown, and said, as the catalog wrote it. */
   children: string;
+  /**
+   * Shown in its place, with its role, by which a screen reader finds it, but never said as it
+   * comes or changes: for a notice of what another part of the screen says at the same moment,
+   * such as a page under a screen that says the same, so that one event has one voice.
+   */
+  silent?: boolean;
 }
 
 /**
@@ -33,7 +39,7 @@ export interface NoticeProps extends Omit<
  *   first, empty, and its text right after.
  * - iOS has no live regions: the text is announced.
  */
-export function Notice({ role, children, ...props }: NoticeProps) {
+export function Notice({ role, children, silent = false, ...props }: NoticeProps) {
   const [filled, setFilled] = useState(Platform.OS === 'ios');
   // The second render is the point: the empty region is committed, and mounted, before its text.
   // Android mounts each commit apart (React Native 0.88 pushes each transaction as it commits,
@@ -42,15 +48,17 @@ export function Notice({ role, children, ...props }: NoticeProps) {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useLayoutEffect(() => setFilled(true), []);
   useEffect(() => {
-    if (Platform.OS === 'ios') announce(children, role);
-  }, [children, role]);
+    if (Platform.OS === 'ios' && !silent) announce(children, role);
+  }, [children, role, silent]);
   // React Native's Text reads `accessibilityLiveRegion`, and drops `aria-live`, which only its
-  // View maps; React Native for Web reads `aria-live`, and calls the other deprecated.
-  const live =
+  // View maps; React Native for Web reads `aria-live`, and calls the other deprecated. A silent
+  // notice's region is off, which an alert's role alone would make assertive on the web (WAI-ARIA
+  // 1.2, `alert`: "Default for aria-live is assertive", read 2026-12-25).
+  const live: Pick<TextProps, 'accessibilityLiveRegion' | 'aria-live'> =
     Platform.OS === 'android'
-      ? { accessibilityLiveRegion: LIVE[role] }
+      ? { accessibilityLiveRegion: silent ? 'none' : LIVE[role] }
       : Platform.OS === 'web'
-        ? { 'aria-live': LIVE[role] }
+        ? { 'aria-live': silent ? 'off' : LIVE[role] }
         : {};
   return (
     <Text role={role} {...live} {...props}>

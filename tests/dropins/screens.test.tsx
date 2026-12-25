@@ -715,6 +715,40 @@ describe('deleting all the records of the Drop Ins that have ended (the app API 
   });
 });
 
+/** Bi, each start on which the cloud refuses past a rate, asking for 6 s, and the tree of the Drop
+ *  In page and of the call screen over it, each shown or not: the call screen, over the page, goes
+ *  once left, and the page with it. */
+/** Starts that the cloud refuses past a rate, once `answered` has settled. */
+async function refusedStarts(answered: Promise<void> = Promise.resolve()) {
+  const bi = await withBi();
+  const transport: Transport = {
+    send: async (request) => {
+      if (request.method !== 'POST' || !request.target.endsWith('/drop-ins')) {
+        return bi.cloud.send(request);
+      }
+      await answered;
+      return problem(429, 'too many requests', { 'retry-after': '6' }).response;
+    },
+  };
+  const media = new SimulatedMedia(bi.cloud);
+  const tree = (page: boolean, call = false) => (
+    <Shown bi={bi} who="linh" media={media} transport={transport}>
+      {page && <DropInScreen homeId={bi.home.id} />}
+      {call && <CallScreen homeId={bi.home.id} />}
+    </Shown>
+  );
+  return { bi, tree };
+}
+
+const waitSaid = (seconds: number) =>
+  `Too many requests in a short time. Try again in ${seconds} seconds.`;
+
+/** What VoiceOver was asked to say of a wait. */
+function waitsAnnounced(): string[] {
+  const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+  return announce.mock.calls.map(([text]) => text).filter((text) => /^Too many/.test(text));
+}
+
 describe('a start refused past a rate (the app API 1.22)', () => {
   test('says when to try again, reads the devices once, and the page offers it again only once the wait has passed', async () => {
     const bi = await withBi();
@@ -759,33 +793,114 @@ describe('a start refused past a rate (the app API 1.22)', () => {
     await waitFor(() => expect(bi.session.starts).toHaveLength(1));
   });
 
-  test('the page opened again says what is left of the wait, and once it has passed, nothing, not even to VoiceOver for a moment', async () => {
-    const bi = await withBi();
-    const transport: Transport = {
-      send: async (request) =>
-        request.method === 'POST' && request.target.endsWith('/drop-ins')
-          ? problem(429, 'too many requests', { 'retry-after': '6' }).response
-          : bi.cloud.send(request),
-    };
-    const media = new SimulatedMedia(bi.cloud);
-    // The call screen, over the page, goes once left, and the page with it.
-    const tree = (page: boolean, call = false) => (
-      <Shown bi={bi} who="linh" media={media} transport={transport}>
-        {page && <DropInScreen homeId={bi.home.id} />}
-        {call && <CallScreen homeId={bi.home.id} />}
-      </Shown>
-    );
+  test('VoiceOver says it once, from the call screen, and not again from the page under it', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const { tree } = await refusedStarts();
     await renderScreen(tree(true, true));
     await screen.findByRole('header', { name: 'Devices' });
-    const says = (seconds: number) =>
-      `Too many requests in a short time. Try again in ${seconds} seconds.`;
     const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
-    const announced = () =>
-      announce.mock.calls.map(([text]) => text).filter((text) => /^Too many/.test(text));
+    announce.mockClear();
+    await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
+    // Both show it: the page's beside the device's button, under the call screen.
+    expect(await screen.findAllByRole('alert', { name: waitSaid(6) })).toHaveLength(2);
+    await settled();
+    expect(waitsAnnounced()).toEqual([waitSaid(6)]);
+    // Left, the call screen leaves the page's notice unsaid, with its count of then.
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    await screen.rerender(tree(true));
+    await settled();
+    expect(screen.getByRole('alert', { name: waitSaid(6) })).toBeOnTheScreen();
+    expect(waitsAnnounced()).toEqual([waitSaid(6)]);
+  });
+
+  test('one refused once the person has left the call screen, the page says, and no call screen shows it later', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = () => resolve();
+    });
+    const { tree } = await refusedStarts(answered);
+    await renderScreen(tree(true, true));
+    await screen.findByRole('header', { name: 'Devices' });
+    const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+    announce.mockClear();
+    await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
+    // The person hangs up before the cloud answers, and the call screen goes.
+    await fireEvent.press(await screen.findByRole('button', { name: 'Hang up' }));
+    await screen.rerender(tree(true));
+    await act(async () => answer());
+    expect(await screen.findByRole('alert', { name: waitSaid(6) })).toBeOnTheScreen();
+    await settled();
+    expect(waitsAnnounced()).toEqual([waitSaid(6)]);
+    // The Drop In is forgotten: the call screen opened again shows none.
+    await screen.rerender(tree(true, true));
+    expect(await screen.findByText('There is no Drop In under way.')).toBeOnTheScreen();
+  });
+
+  test('a page left open reads its wait again from the clock as the app comes back, as from setting the clock', async () => {
+    const watching = jest.spyOn(AppState, 'addEventListener');
+    const { tree } = await refusedStarts();
+    await renderScreen(tree(true, true));
+    await screen.findByRole('header', { name: 'Devices' });
     jest.useFakeTimers();
     try {
       await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
-      expect(await screen.findAllByRole('alert', { name: says(6) })).toHaveLength(2);
+      expect(await screen.findAllByRole('alert', { name: waitSaid(6) })).toHaveLength(2);
+      await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+      await screen.rerender(tree(true));
+      // The person sets the clock an hour on in the phone's settings, and comes back. Set back,
+      // iOS's timer, which goes by the clock, would fire an hour late; Jest's do not go by it.
+      jest.setSystemTime(Date.now() + 3_600_000);
+      expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeDisabled();
+      await changed(watching, 'active');
+      await act(async () => {
+        jest.advanceTimersByTime(0);
+      });
+      expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeEnabled();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("the page opened again after the phone's clock went back waits no longer than the cloud asked", async () => {
+    const { tree } = await refusedStarts();
+    await renderScreen(tree(true, true));
+    await screen.findByRole('header', { name: 'Devices' });
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
+      expect(await screen.findAllByRole('alert', { name: waitSaid(6) })).toHaveLength(2);
+      await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+      await screen.rerender(tree(false));
+      // The wait's end is on the phone's clock, which goes back an hour.
+      jest.setSystemTime(Date.now() - 3_600_000);
+      await screen.rerender(tree(true));
+      expect(await screen.findByRole('alert', { name: waitSaid(6) })).toBeOnTheScreen();
+      expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeDisabled();
+      await act(async () => {
+        jest.advanceTimersByTime(5_900);
+      });
+      expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeDisabled();
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+      });
+      await waitFor(() => expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeEnabled());
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('the page opened again says what is left of the wait, and once it has passed, nothing, not even to VoiceOver for a moment', async () => {
+    const { tree } = await refusedStarts();
+    await renderScreen(tree(true, true));
+    await screen.findByRole('header', { name: 'Devices' });
+    const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
+      expect(await screen.findAllByRole('alert', { name: waitSaid(6) })).toHaveLength(2);
       await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
       await screen.rerender(tree(false));
       await act(async () => {
@@ -794,9 +909,9 @@ describe('a start refused past a rate (the app API 1.22)', () => {
       jest.replaceProperty(Platform, 'OS', 'ios');
       announce.mockClear();
       await screen.rerender(tree(true));
-      expect(await screen.findByRole('alert', { name: says(4) })).toBeOnTheScreen();
+      expect(await screen.findByRole('alert', { name: waitSaid(4) })).toBeOnTheScreen();
       expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeDisabled();
-      expect(announced()).toEqual([says(4)]);
+      expect(waitsAnnounced()).toEqual([waitSaid(4)]);
       await screen.rerender(tree(false));
       await act(async () => {
         jest.advanceTimersByTime(4_100);
@@ -805,7 +920,7 @@ describe('a start refused past a rate (the app API 1.22)', () => {
       await screen.rerender(tree(true));
       expect(await screen.findByRole('button', DROP_IN_ON_BI)).toBeEnabled();
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(announced()).toEqual([]);
+      expect(waitsAnnounced()).toEqual([]);
     } finally {
       jest.useRealTimers();
     }

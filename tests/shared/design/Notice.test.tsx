@@ -104,6 +104,21 @@ describe('on iOS', () => {
     ]);
   });
 
+  test('a silent one is shown, and never said, even as its text changes', async () => {
+    const change = await show(
+      <Notice role="alert" silent>
+        Refused
+      </Notice>,
+    );
+    await change(
+      <Notice role="alert" silent>
+        Refused again
+      </Notice>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Refused again');
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   test('one that comes later is said as its role asks', async () => {
     const change = await show(<Notice role="status">Saved</Notice>);
     await change(
@@ -144,6 +159,19 @@ describe('on Android', () => {
       children: 'Saved',
     });
   });
+
+  test('a silent one is no live region, and keeps its role', async () => {
+    await show(
+      <Notice role="alert" silent>
+        Refused
+      </Notice>,
+    );
+    expect(mockRenders.at(-1)).toMatchObject({
+      role: 'alert',
+      accessibilityLiveRegion: 'none',
+      children: 'Refused',
+    });
+  });
 });
 
 describe('on the web', () => {
@@ -163,5 +191,19 @@ describe('on the web', () => {
     ]);
     expect(mockRenders.at(-1)).not.toHaveProperty('accessibilityLiveRegion');
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  // An alert's role alone makes it an assertive live region on the web.
+  test('a silent one is a live region that is off, and keeps its role', async () => {
+    await show(
+      <Notice role="alert" silent>
+        Refused
+      </Notice>,
+    );
+    expect(mockRenders.at(-1)).toMatchObject({
+      role: 'alert',
+      'aria-live': 'off',
+      children: 'Refused',
+    });
   });
 });
