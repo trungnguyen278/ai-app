@@ -276,6 +276,52 @@ class OpeningRobot implements DeviceSession {
   lose(): void {
     this.cloud.disconnectDevice(this.robot.key);
   }
+
+  /** Set-up closes once its window ends, with no session, which it reports. */
+  close(): void {
+    this.open = false;
+    this.cloud.reportSetup(this.robot.key, { open: false });
+  }
+}
+
+/**
+ * The robot of held.json, at the cloud link 3.17: each request for a token names the registration
+ * that it signed last, as its assertion does (the cloud link 3.17, Tokens from the server), and
+ * its hello reports nothing of updates. So the replay checks the cloud's part: what it holds, what
+ * it gives the app of the hold, and what a confirmation lets in.
+ */
+class HeldRobot {
+  readonly robot: Robot;
+  /** The `jti` of the registration that it signed last, which it loses with its data. */
+  registration?: string;
+
+  constructor(
+    private readonly cloud: SimulatedCloud,
+    id: string,
+    private readonly link: string,
+  ) {
+    this.robot = new Robot(id);
+  }
+
+  /** Its registration for `challenge`, which it keeps. */
+  register(challenge: string, server: string): string {
+    const registration = this.robot.register(challenge, server);
+    this.registration = this.robot.lastRegistration;
+    return registration;
+  }
+
+  /** It asks for a token, naming its registration, then says hello if it gets one. */
+  connect(): HelloAnswer {
+    const hello = { ...HELLO, software: '0.11.0', link: this.link };
+    return this.cloud.connectDevice(this.robot.key, hello, {}, this.registration);
+  }
+
+  /** Its boots kept failing, and it recreated its data partition: it lost its session and its
+   *  registration, and kept its key. */
+  loseData(): void {
+    this.cloud.disconnectDevice(this.robot.key);
+    this.registration = undefined;
+  }
 }
 
 /** What a replay knows: who is who, and what the cloud made up for what the example did. */
@@ -292,6 +338,9 @@ class Replay {
   updating?: UpdatingRobot;
   dropping?: DroppingRobot;
   opening?: OpeningRobot;
+  held?: HeldRobot;
+  /** What the replay does at each note, besides what its notes name: such as passing the time. */
+  onNote?: (note: string) => void;
 
   constructor(
     first: string,
@@ -451,6 +500,7 @@ class Replay {
     for (let index = 0; index < steps.length; index++) {
       const step = steps[index];
       if (step.note !== undefined) {
+        this.onNote?.(step.note);
         for (const [words, who] of Object.entries(speakers)) {
           if (step.note.includes(words)) this.speaker = who;
         }
@@ -469,6 +519,10 @@ class Replay {
         }
         if (step.note.includes('finishes set-up')) this.opening?.finish();
         if (step.note.includes('loses its network')) this.opening?.lose();
+        if (step.note.includes('Set-up closes once its window ends')) this.opening?.close();
+        if (step.note.includes('next request for a token') && this.held !== undefined) {
+          expect(this.held.connect()).toBe('hello');
+        }
         continue;
       }
       const answer = steps[++index];
@@ -483,6 +537,13 @@ class Replay {
       this.updating?.before(method, answer);
       const response = await this.cloud.send(request);
       expect([step.request, response.status]).toEqual([step.request, answer.status]);
+      for (const [name, value] of Object.entries(answer.headers ?? {})) {
+        expect([step.request, name, response.headers[name.toLowerCase()]]).toEqual([
+          step.request,
+          name,
+          value,
+        ]);
+      }
       if (method === 'DELETE' && this.robot?.linked) this.robot.removed();
       if (answer.message !== undefined) {
         const answered = JSON.parse(new TextDecoder().decode(response.body));
@@ -766,6 +827,126 @@ test('setup-open.json: set-up opened on a robot, asked again, finished, and a ro
     .map(({ type }) => ({ type }));
   expect(robot.heard).toEqual(asked);
   expect(asked).toHaveLength(2);
+});
+
+test('drop-in-records.json: the records of the Drop Ins that have ended deleted at once, one under way kept, and a member refused', async () => {
+  const replay = await withBi({}, { media: 'wss://media.cloud.example' });
+  replay.cloud.allowDropIn(true);
+  await replay.signIn(
+    'minh',
+    { subject: '108765432109876543210', email: 'minh@example.com', name: 'Minh' },
+    'Pixel 9',
+  );
+  const home = replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b');
+  const { code } = await replay.call('POST', `/app/v1/homes/${home}/invitations`);
+  replay.speaker = 'minh';
+  await replay.call('POST', '/app/v1/invitations:accept', { code });
+  replay.speaker = 'linh';
+  const robot = new DroppingRobot(replay.cloud, BI, linkOf('drop-in', BI));
+  await replay.setUp(robot.robot, home, 'Bi');
+  expect(robot.hello()).toBe('hello');
+  await replay.call('POST', `/app/v1/homes/${home}/devices/${BI}:configureDropIn`, { on: true });
+  // Linh dropped in this morning and hung up; Minh drops in, and is still talking.
+  const key = () => ({ 'Idempotency-Key': `"${randomUUID()}"` });
+  const morning = await replay.call(
+    'POST',
+    `/app/v1/homes/${home}/drop-ins`,
+    { device_id: BI },
+    key(),
+  );
+  await replay.call('POST', `/app/v1/homes/${home}/drop-ins/${morning.id}:end`);
+  replay.speaker = 'minh';
+  await replay.call('POST', `/app/v1/homes/${home}/drop-ins`, { device_id: BI }, key());
+  replay.speaker = 'linh';
+  await replay.run(example('drop-in-records'), {
+    'Linh removes all': 'linh',
+    'Minh, a member': 'minh',
+  });
+  // Minh's Drop In went on: the robot heard no end of it.
+  expect(robot.heard.filter((each) => (each as Body).type === 'conversation.end')).toHaveLength(1);
+});
+
+test('held.json: a robot set up from another home is held, its owner confirms it, and it connects', async () => {
+  const replay = await withBi();
+  const home = replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b');
+  const robot = new HeldRobot(replay.cloud, BI, linkOf('held', BI));
+  // Set up and named in Linh's home, as in devices.json: it names that registration from then on.
+  const { challenge } = await replay.call('POST', `/app/v1/homes/${home}/device-challenges`);
+  const device = await replay.call(
+    'POST',
+    `/app/v1/homes/${home}/devices`,
+    { registration: robot.register(challenge as string, 'https://cloud.example') },
+    { 'Idempotency-Key': `"${randomUUID()}"` },
+  );
+  await replay.call('PATCH', `/app/v1/homes/${home}/devices/${BI}`, {
+    name: 'Bi',
+    etag: device.etag,
+  });
+  expect(robot.connect()).toBe('hello');
+  robot.loseData();
+  // Her son, in a home of his own, sets it up on her network: his registration is refused, and
+  // the robot, which uses its server whatever the cloud answers the app, asks for a token naming
+  // it.
+  await replay.signIn(
+    'son',
+    { subject: '106543210987654321098', email: 'son@example.com', name: 'Son' },
+    'Pixel 7',
+  );
+  replay.speaker = 'son';
+  const his = await replay.call(
+    'POST',
+    '/app/v1/homes',
+    { name: 'Nhà Son', time_zone: 'Asia/Ho_Chi_Minh', languages: ['vi'] },
+    { 'Idempotency-Key': `"${randomUUID()}"` },
+  );
+  const asked = await replay.call('POST', `/app/v1/homes/${his.id}/device-challenges`);
+  const taken = await replay.cloud.send(
+    replay.request(
+      'POST',
+      `/app/v1/homes/${his.id}/devices`,
+      { registration: robot.register(asked.challenge as string, 'https://cloud.example') },
+      { 'Idempotency-Key': `"${randomUUID()}"` },
+    ),
+  );
+  expect(taken.status).toBe(409);
+  expect(robot.connect()).toBe('authorization_pending');
+  replay.speaker = 'linh';
+  replay.held = robot;
+  await replay.run(example('held'), {});
+});
+
+test("relay-rates.json: past the account's rate, 429 and when to ask again, then relayed once it has room", async () => {
+  let now = Date.parse('2026-12-25T18:00:00Z');
+  const replay = await withBi({ clock: () => now });
+  await replay.signIn(
+    'minh',
+    { subject: '108765432109876543210', email: 'minh@example.com', name: 'Minh' },
+    'Pixel 9',
+  );
+  const home = replay.ours('01a1a592-7000-71fb-9722-9e6fccd5bf7b');
+  const { code } = await replay.call('POST', `/app/v1/homes/${home}/invitations`);
+  replay.speaker = 'minh';
+  await replay.call('POST', '/app/v1/invitations:accept', { code });
+  replay.speaker = 'linh';
+  const robot = new OpeningRobot(replay.cloud, BI, linkOf('relay-rates', BI));
+  await replay.setUp(robot.robot, home, 'Bi');
+  expect(robot.hello()).toBe('hello');
+  // Minh's app, with a fault, asks it to open set-up ten times in the same second: the cloud
+  // relays each, and the robot answers each, which spends the account's rate.
+  replay.speaker = 'minh';
+  const { limit } = loadSettings('development').cloud.simulated.relay_rate;
+  for (let n = 0; n < limit; n += 1) {
+    await replay.call('POST', `/app/v1/homes/${home}/devices/${BI}:openSetup`);
+  }
+  expect(robot.heard).toHaveLength(limit);
+  replay.opening = robot;
+  // Minh asks again long after the 6 s, once the window has closed.
+  replay.onNote = (note) => {
+    if (note.includes('long after the 6 s')) now += 60_000;
+  };
+  await replay.run(example('relay-rates'), {});
+  // Nothing reached the robot past the rate: the request after it was the eleventh relayed.
+  expect(robot.heard).toHaveLength(limit + 1);
 });
 
 /** The messages of the cloud link's example `name`. */

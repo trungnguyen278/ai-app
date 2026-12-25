@@ -7,13 +7,18 @@ import { MAX_BODY } from '@/src/shared/cloud/http';
 import { CLOUD, HOME, SETTINGS, setUp, type Body } from './simulated';
 
 test('nonces are limited, and the limit says how long to wait', async () => {
+  // Two at once, then one every 30 seconds, as ai-cloud's rates count (GCRA).
   const { send, later } = setUp({ nonce_rate: { limit: 2, period: 60 } });
   expect((await send('POST', '/app/v1/nonces')).status).toBe(201);
   later(10);
   expect((await send('POST', '/app/v1/nonces')).status).toBe(201);
   const refused = await send('POST', '/app/v1/nonces');
-  expect([refused.status, refused.headers['retry-after']]).toEqual([429, '50']);
-  later(50);
+  expect([refused.status, refused.headers['retry-after']]).toEqual([429, '20']);
+  // A refusal counts for nothing: the wait is still the first one's, less the time passed.
+  later(19);
+  const again = await send('POST', '/app/v1/nonces');
+  expect([again.status, again.headers['retry-after']]).toEqual([429, '1']);
+  later(1);
   expect((await send('POST', '/app/v1/nonces')).status).toBe(201);
 });
 

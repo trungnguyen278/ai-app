@@ -119,7 +119,8 @@ describe('a whole set-up, against the simulated device', () => {
       sub: info.device.id,
       aud: register.server,
       nonce: register.challenge,
-      jti: expect.stringMatching(/^[A-Za-z0-9_-]{16}$/),
+      // 128 bits, which nobody can guess (set-up, The registration): 22 characters of base64url.
+      jti: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
     });
     const jwk = read(header).jwk;
     const key = Uint8Array.of(4, ...checkedBase64url(jwk.x), ...checkedBase64url(jwk.y));
@@ -148,6 +149,37 @@ describe('a whole set-up, against the simulated device', () => {
     expect(again.discriminator).toBe(device.secret.discriminator);
     const { session } = await again.exchange(device.secret.code);
     await session.close();
+  });
+
+  test('after its failed attempts, a device closes set-up, as the robot does within set-up 2.5', async () => {
+    const attempts = 3;
+    const device = exampleDevice({ attempts, bound: true });
+    device.openSetUp();
+    const fail = async () => {
+      const greeting = await greet(device.connect(), options);
+      const wrong = device.secret.code === '00000000' ? '11111111' : '00000000';
+      await expect(greeting.exchange(wrong)).rejects.toThrow(NotConfirmed);
+      await settle();
+    };
+    // One that confirms is no failed attempt, nor one that never tried a code.
+    for (let n = 1; n < attempts; n += 1) await fail();
+    const right = await greet(device.connect(), options);
+    const { session } = await right.exchange(device.secret.code);
+    await session.close();
+    await settle();
+    const idle = device.connect();
+    await greet(idle, options);
+    await idle.close();
+    await settle();
+    expect(device.open).toBe(true);
+    await fail();
+    expect([device.open, device.advertising]).toEqual([false, false]);
+    // A link once it has closed ends at once, without a message.
+    await expect(greet(device.connect(), options)).rejects.toThrow(SessionLost);
+    // Opened again, its count starts from zero.
+    device.openSetUp();
+    for (let n = 1; n < attempts; n += 1) await fail();
+    expect(device.open).toBe(true);
   });
 
   test('a device runs one session at a time', async () => {

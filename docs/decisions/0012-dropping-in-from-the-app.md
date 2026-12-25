@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (delegated to the developer, 2026-12-24)
 - **Date:** 2026-12-24
+- **Revised:** 2026-12-25, for the app API 1.20 (ai-platform ADR-0030): `POST …/drop-ins:deleteEnded` deletes at once the records of all the home's Drop Ins that have ended, for the owner alone, and a Drop In under way goes on, with its record; the Context's "No request deletes a home's records together" and the Consequences' "The owner deletes the records one at a time", with its follow-up, no longer hold. The owner deletes them on the records' page, "Delete all" at the top of the records, which the app shows as a button, since its pages have no menu where Alexa's Recents page and Android's call history keep theirs; the phone's own dialog asks first, in the words of Android's "Clear call history?", and says that a Drop In under way goes on ([dev log, 2026-12-25](../devlog/2026-12.md)).
 
 ## Context
 

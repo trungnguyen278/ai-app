@@ -60,6 +60,8 @@ export interface SetupSettings {
 export interface SimulatedSetupSettings {
   /** How many devices are in set-up. */
   devices: number;
+  /** The failed attempts with a code after which a device closes set-up. */
+  attempts: number;
   /** Seconds that each step of their installs takes. */
   update_step: number;
   /** The release notes of the updates that the studio publishes. */
@@ -83,6 +85,9 @@ export interface DevicesSettings {
    * later: a channel change, or a request that it did not answer in time.
    */
   follow_after_request: number;
+  /** Seconds that a device's page reads it again after someone confirmed it while the cloud held
+   *  it, until it is online. */
+  follow_after_confirm: number;
 }
 
 /** The settings app.config.ts puts in Expo's `extra`, from config/. */

@@ -34,6 +34,7 @@ export function radioFor(
           networks: settings.simulated.networks.map((n) => ({ ...n })),
           reach,
           updates: { step: settings.simulated.update_step },
+          attempts: settings.simulated.attempts,
         }),
     );
     // The phone asks for Bluetooth once, as it would the first time.

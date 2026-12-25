@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
+import { useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { useText } from '@/src/shared/catalog';
-import { failureMessage, Refused, type ProblemCode } from '@/src/shared/cloud';
+import {
+  asksToWait,
+  failureMessage,
+  Refused,
+  relayWait,
+  type ProblemCode,
+  type RelayWait,
+} from '@/src/shared/cloud';
 import {
   Button,
   ChoiceList,
@@ -34,6 +42,7 @@ import {
   type Offers,
 } from '../domain/updates';
 import { useUpdateRequest, type UpdateRequest } from '../services/devices';
+import { useWaiting, WaitNotice } from './wait';
 
 type Translate = ReturnType<typeof useText>;
 
@@ -71,7 +80,9 @@ export function RequiredUpdate({ device, name }: { device: App.Device; name: str
  * 9, and ADR-0017 of ai-platform): whether it is up to date, the version that its channel offers,
  * with its release notes, which open in the system's browser, and its install, as it waits, goes
  * or failed; then its automatic updates and its channel. The owner and the members install, cancel
- * and change only what the device takes now (`offers`).
+ * and change only what the device takes now (`offers`). A request refused past a rate says when to
+ * ask again, and none of them is offered until then, since each would be refused alike (the app
+ * API 1.22, How often a device is asked).
  */
 export function Updates({
   home,
@@ -91,6 +102,8 @@ export function Updates({
   const text = useText();
   const offline = useOffline();
   const request = useUpdateRequest(home.id, device.id);
+  const [wait, setWait] = useState<RelayWait>();
+  const waiting = useWaiting(wait);
   const { update } = device;
   if (!updatesItself(update)) return null;
   const offer = offers(device);
@@ -108,6 +121,8 @@ export function Updates({
       },
       onError: (error) => {
         haptic('error');
+        const refused = relayWait(error, Date.now());
+        if (refused !== undefined) setWait(refused);
         if (!unknownOutcome(error)) return;
         const channel = asked.action === 'configure' ? asked.changes.channel : undefined;
         onLater?.({ kind: 'unanswered', channel });
@@ -124,11 +139,13 @@ export function Updates({
           offer={offer}
           name={name}
           pending={pending}
+          waiting={waiting}
           ask={ask}
           checking={checking}
         />
       )}
-      {request.isError && (
+      {waiting && wait !== undefined && <WaitNotice wait={wait} />}
+      {request.isError && !asksToWait(request.error) && (
         <Notice role="alert" ink="danger">
           {refusal(text, request.error, name)}
         </Notice>
@@ -145,7 +162,10 @@ export function Updates({
           value={switching ?? update.automatic}
           onChange={(automatic) => ask({ action: 'configure', changes: { automatic } })}
           disabled={
-            offline || !offer.configure || (pending !== undefined && switching === undefined)
+            offline ||
+            waiting ||
+            !offer.configure ||
+            (pending !== undefined && switching === undefined)
           }
           busy={switching !== undefined}
         />
@@ -157,6 +177,7 @@ export function Updates({
           offer={offer}
           name={name}
           pending={pending}
+          waiting={waiting}
           ask={ask}
         />
       )}
@@ -174,6 +195,8 @@ interface Asking {
   name: string;
   /** The request on its way, if any: the others wait for it. */
   pending: UpdateRequest | undefined;
+  /** Whether a request refused past a rate waits, which none is offered during. */
+  waiting: boolean;
   ask: (request: UpdateRequest) => void;
 }
 
@@ -187,6 +210,7 @@ function Status({
   offer,
   name,
   pending,
+  waiting,
   ask,
   checking,
 }: Asking & { update: App.UpdateState; checking: boolean }) {
@@ -220,7 +244,7 @@ function Status({
           label={text('devices.update.cancel')}
           onPress={() => ask({ action: 'cancel', version: cancel })}
           busy={pending?.action === 'cancel'}
-          disabled={offline || (pending !== undefined && pending.action !== 'cancel')}
+          disabled={offline || waiting || (pending !== undefined && pending.action !== 'cancel')}
         />
       )}
       {notes !== undefined && available !== undefined && (
@@ -242,7 +266,7 @@ function Status({
             }
             onPress={() => ask({ action: 'install', version: offered })}
             busy={pending?.action === 'install'}
-            disabled={offline || (pending !== undefined && pending.action !== 'install')}
+            disabled={offline || waiting || (pending !== undefined && pending.action !== 'install')}
           />
           <Text variant="caption" ink="textMuted">
             {text('devices.update.install.hint', { name })}
@@ -315,6 +339,7 @@ function Channel({
   offer,
   name,
   pending,
+  waiting,
   ask,
 }: Asking & { update: App.UpdateState; channel: string }) {
   const text = useText();
@@ -370,7 +395,7 @@ function Channel({
         value={choosing ?? channel}
         onChange={choose}
         busy={choosing !== undefined}
-        disabled={offline || (pending !== undefined && choosing === undefined)}
+        disabled={offline || waiting || (pending !== undefined && choosing === undefined)}
       />
       <Text variant="caption" ink="textMuted">
         {text('devices.update.channel.leave', { name })}

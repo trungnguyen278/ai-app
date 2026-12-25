@@ -41,6 +41,7 @@ test("devices.json's registrations verify: its robot, and the key the example na
     expect(verifyRegistration(registration, SERVER)).toEqual({
       deviceId: ROBOT,
       key: THUMBPRINT,
+      jti: claims.jti,
     });
   }
 });

@@ -3,7 +3,8 @@
 // (platform/protocols/setup/README.md; ai-robot, core/setup_session.py and modules/setup.py):
 // its code, its networks, its settings and its key, and set-up opened again on a device bound,
 // when the owner asks on it, and, since 2.3, when the cloud relays the request of someone in its
-// home; not by itself on a network lost, which the simulated networks never are. It reads every
+// home; not by itself on a network lost, which the simulated networks never are. It closes set-up
+// after its failed attempts, as the robot does, within set-up 2.5's limit. It reads every
 // message of the app's as JSON that every side can hold, checks it against the schema, and
 // answers as a device would, errors included. Each `connect` gives a link to it.
 import { p256 } from '@noble/curves/nist.js';
@@ -29,6 +30,7 @@ import { encodeMessage, readMessage, seqOf } from '../../domain/messages';
 import {
   CODE_DIGITS,
   major,
+  JTI_BYTES,
   MAX_NETWORKS,
   MIN_FRAGMENT,
   PROTOCOL,
@@ -106,6 +108,9 @@ export interface SimulatedDeviceOptions {
   /** How it updates itself, once bound: absent, it does not, and its hello says nothing of
    *  updates (the cloud link, Updates). */
   updates?: DeviceUpdates;
+  /** The failed attempts with a code after which it closes set-up, counted in each opening, as
+   *  the robot's `attempts` (When set-up is open): absent, it never closes set-up for them. */
+  attempts?: number;
 }
 
 /** The device's message for people, with each error code it answers. */
@@ -128,8 +133,6 @@ type DeviceError = keyof typeof ERRORS;
 const SECURE_SERVER = /^https:\/\/\S+$/;
 const LOCAL_SERVER = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?(\/\S*)?$/;
 const REGISTRATION_TYPE = 'device-registration+jwt';
-/** Random bytes in a registration's `jti`. */
-const JTI_BYTES = 12;
 /** How many codes there are. */
 const CODES = 10 ** CODE_DIGITS;
 
@@ -234,6 +237,9 @@ export class SimulatedDevice {
   /** Whether set-up is open: from the start while the device is not bound, and when the owner
    * asks on it (When set-up is open). */
   private setUp: boolean;
+  /** The failed attempts after which it closes set-up, if any, and those since it opened. */
+  private readonly attempts: number | undefined;
+  private failures = 0;
   /** The session that has said hello, until it ends. */
   private running: DeviceSession | null = null;
   private readonly watchers = new Set<() => void>();
@@ -280,6 +286,7 @@ export class SimulatedDevice {
     this.secretNow = options.secret ?? drawSecret(this.random);
     this.reach = options.reach ?? (() => undefined);
     this.updatesWith = options.updates;
+    this.attempts = options.attempts;
     this.setUp = !this.bound;
   }
 
@@ -330,10 +337,12 @@ export class SimulatedDevice {
     this.changed();
   }
 
-  /** Set-up opens, with a new code, unless it is open already: whether it opened. */
+  /** Set-up opens, with a new code, unless it is open already: whether it opened. Its failed
+   * attempts count from zero again. */
   private opened(): boolean {
     if (this.setUp) return false;
     this.setUp = true;
+    this.failures = 0;
     this.redraw();
     return true;
   }
@@ -398,6 +407,13 @@ export class SimulatedDevice {
   redraw(): void {
     this.secretNow = drawSecret(this.random);
     this.changed();
+  }
+
+  /** An attempt with the code failed, which set-up closes after `attempts` of them in one
+   * opening, as on the robot (ai-robot `modules/setup.py`, `_after`; When set-up is open). */
+  failed(): void {
+    this.failures += 1;
+    if (this.attempts !== undefined && this.failures >= this.attempts) this.closeSetUp();
   }
 
   scalar(): bigint {
@@ -661,9 +677,11 @@ class DeviceSession {
   ended(): void {
     // Each code serves one attempt, as on the robot (ai-robot `modules/setup.py`, `_after`):
     // once the app has sent its share, the device draws a new code when the session ends (A
-    // failed attempt). After `finish`, set-up is over and shows no code.
+    // failed attempt). After `finish`, set-up is over and shows no code. An attempt that never
+    // confirmed failed, and set-up closes after enough of them.
     if (this.attempted) {
       this.device.redraw();
+      if (this.stage !== 'requests' && this.stage !== 'over') this.device.failed();
     }
     this.stage = 'over';
     this.device.end(this);

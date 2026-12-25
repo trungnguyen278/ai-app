@@ -4,7 +4,7 @@ import { Alert, StyleSheet, View } from 'react-native';
 import { devicesOf, useDevices, useDeviceNames, useKindNames } from '@/src/devices';
 import { HOMES_READ, mayOverseeDropIns, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
-import { failureMessage } from '@/src/shared/cloud';
+import { failureMessage, Refused } from '@/src/shared/cloud';
 import {
   Button,
   haptic,
@@ -20,7 +20,7 @@ import type { App } from '@/src/shared/protocols';
 import { Outdated, useOffline } from '@/src/shared/queries';
 
 import { dropInsOf } from '../domain/keys';
-import { useDeleteDropIn, useDropIns } from '../services/records';
+import { useDeleteDropIn, useDeleteEndedDropIns, useDropIns } from '../services/records';
 
 /**
  * A home's records of Drop Ins, apart from starting one, as Alexa keeps its Drop In history in
@@ -47,22 +47,68 @@ function History({ home }: { home: App.Home }) {
 
 /**
  * The home's records, the newest first, a page at a time: who dropped in on which device, and
- * when. The owner sees everyone's, and a member their own. The owner deletes one,
- * confirmed first in the phone's own dialog; no one else may, since the records protect the
- * people at the device (the app API 1.17, The records).
+ * when. The owner sees everyone's, and a member their own. The owner deletes one, confirmed first
+ * in the phone's own dialog; no one else may, since the records protect the people at the device
+ * (the app API 1.17, The records). The owner also deletes at once all those of the Drop Ins that
+ * have ended (1.20), at the top of the records, as Alexa offers "Remove all Calling and Drop In
+ * history" in the More menu of its Recents page (Amazon's help, "Calling and Drop In History") and
+ * Android's Dialer "Clear call history" in its call history's menu (AOSP Dialer at 544da8b,
+ * call_log_options.xml), both read 2026-12-25: the app has no menu on a page, so it is a button
+ * there. It asks first, in the words of the Dialer's "Clear call history?" (ClearCallLogDialog),
+ * and says that a Drop In under way goes on, as the app API asks.
  */
 function Records({ home }: { home: App.Home }) {
   const text = useText();
   const records = useDropIns(home.id);
   const offline = useOffline();
   const remove = useDeleteDropIn(home.id);
+  const removeAll = useDeleteEndedDropIns(home.id);
   const all = records.data?.pages.flatMap((page) => page.drop_ins) ?? [];
+  // Whether there may be a record of a Drop In that has ended: in what the page shows, or in a
+  // page that it has not read yet.
+  const ended = records.hasNextPage || all.some((record) => record.end_time !== undefined);
+
+  function confirmAll() {
+    Alert.alert(
+      text('dropins.records.delete_all.title'),
+      text('dropins.records.delete_all.message'),
+      [
+        { text: text('dropins.records.delete_all.cancel'), style: 'cancel' },
+        {
+          text: text('dropins.records.delete_all.confirm'),
+          style: 'destructive',
+          onPress: () =>
+            removeAll.mutate(undefined, {
+              onSuccess: () => haptic('success'),
+              onError: () => haptic('error'),
+            }),
+        },
+      ],
+    );
+  }
+
   return (
     <View style={styles.section}>
       {!mayOverseeDropIns(home.role) && (
         <Text variant="caption" ink="textMuted">
           {text('dropins.records.own')}
         </Text>
+      )}
+      {mayOverseeDropIns(home.role) && records.isSuccess && ended && (
+        <Button
+          variant="danger"
+          label={text('dropins.records.delete_all')}
+          accessibilityLabel={text('dropins.records.delete_all.which')}
+          onPress={confirmAll}
+          busy={removeAll.isPending}
+          // One deletion at a time, a record's or all of them: each reads the list again.
+          disabled={offline || remove.isPending}
+        />
+      )}
+      {removeAll.isError && (
+        <Notice role="alert" ink="danger">
+          {refusal(text, removeAll.error)}
+        </Notice>
       )}
       {remove.isError && (
         <Notice role="alert" ink="danger">
@@ -92,8 +138,9 @@ function Records({ home }: { home: App.Home }) {
             home={home}
             record={record}
             deleting={remove.isPending && remove.variables === record.id}
-            // One deletion at a time: the mutation tracks only its latest.
-            blocked={remove.isPending && remove.variables !== record.id}
+            // One deletion at a time: the mutation tracks only its latest, and deleting them all
+            // takes this one too.
+            blocked={removeAll.isPending || (remove.isPending && remove.variables !== record.id)}
             onDelete={() =>
               remove.mutate(record.id, {
                 onSuccess: () => haptic('success'),
@@ -169,6 +216,14 @@ function Record({
       )}
     </View>
   );
+}
+
+/** What the page says of `error`, which deleting all the records met: the owner's role, which
+ *  another phone may have handed over meanwhile, or the cloud's failure. */
+function refusal(text: ReturnType<typeof useText>, error: Error): string {
+  if (error instanceof Refused && error.is('role_required'))
+    return text('dropins.records.not_allowed');
+  return text(failureMessage(error));
 }
 
 const styles = StyleSheet.create({

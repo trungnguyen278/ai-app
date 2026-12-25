@@ -59,30 +59,35 @@ export function HomeDevices({ home }: { home: App.Home }) {
 }
 
 /**
- * A device in the home: its name, and whether it is online; or that it needs an update, which
- * the cloud requires, or is updating, as Apple's Home marks an accessory that updates.
+ * A device in the home: its name, and whether it is online; or that it waits for someone in the
+ * home to confirm it, which the cloud holds it for (the app API 1.21, Confirming a held device);
+ * or that it needs an update, which the cloud requires, or is updating, as Apple's Home marks an
+ * accessory that updates.
  */
 function Device({ homeId, device }: { homeId: string; device: App.Device }) {
   const text = useText();
   const nameOf = useDeviceNames();
   const name = nameOf(device);
+  const held = device.held === true;
   const required = device.update?.required === true;
   const install = device.update?.install;
   const status = text(
-    required
-      ? 'devices.required'
-      : install !== undefined && started(install)
-        ? 'devices.updating'
-        : device.connected
-          ? 'devices.online'
-          : 'devices.offline',
+    held
+      ? 'devices.held'
+      : required
+        ? 'devices.required'
+        : install !== undefined && started(install)
+          ? 'devices.updating'
+          : device.connected
+            ? 'devices.online'
+            : 'devices.offline',
   );
   return (
     <Link href={`/homes/${homeId}/devices/${device.id}`} asChild>
       <Press feedback="light" accessibilityLabel={text('devices.row', { name, status })}>
         <View style={styles.device}>
           <Text>{name}</Text>
-          <Text variant="caption" ink={required ? 'danger' : 'textMuted'}>
+          <Text variant="caption" ink={held || required ? 'danger' : 'textMuted'}>
             {status}
           </Text>
         </View>

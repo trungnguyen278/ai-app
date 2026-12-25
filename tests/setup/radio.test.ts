@@ -3,7 +3,14 @@
 // has no Bluetooth; and the one the configuration names.
 import { FetchTransport, SimulatedCloud } from '@/src/shared/cloud';
 import { runtimeSettings, type SetupSettings } from '@/src/shared/config';
-import { greet, NoRadio, radioFor, SimulatedDevice, SimulatedRadio } from '@/src/setup';
+import {
+  greet,
+  NoRadio,
+  NotConfirmed,
+  radioFor,
+  SimulatedDevice,
+  SimulatedRadio,
+} from '@/src/setup';
 import { cryptoRandom } from '@/src/shared/bytes';
 
 import { scan, SETTINGS, world } from './world';
@@ -111,6 +118,25 @@ describe('the radio the configuration names', () => {
     const { devices } = radio as SimulatedRadio;
     expect(devices).toHaveLength(setup.simulated.devices);
     expect(new Set(devices.map((device) => device.id)).size).toBe(devices.length);
+  });
+
+  test('whose devices close set-up after the failed attempts that the configuration allows', async () => {
+    const attempts = 2;
+    const radio = radioFor(
+      { ...simulated, simulated: { ...simulated.simulated, devices: 1, attempts } },
+      new SimulatedCloud(cloud.simulated, [cloud.client_id]),
+      cloud,
+    ) as SimulatedRadio;
+    const [device] = radio.devices;
+    const options = { random: cryptoRandom, settings: SETTINGS };
+    for (let n = 0; n < attempts; n += 1) {
+      expect(device.open).toBe(true);
+      const greeting = await greet(device.connect(), options);
+      const wrong = device.secret.code === '00000000' ? '11111111' : '00000000';
+      await expect(greeting.exchange(wrong)).rejects.toThrow(NotConfirmed);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(device.open).toBe(false);
   });
 
   test('none, for Bluetooth, until the phone has its adapter', () => {

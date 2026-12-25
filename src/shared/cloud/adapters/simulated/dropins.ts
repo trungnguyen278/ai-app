@@ -2,7 +2,8 @@
 // The simulated cloud's side of Drop In, as ai-cloud's (the app API 1.17, Dropping in; the cloud
 // link 3.15, Drop In): the service's switch, which devices take one, what the app reads of a
 // device's setting, the change to it that the cloud relays as it relays an update request, and
-// the Drop Ins themselves, with their rooms and their records.
+// the Drop Ins themselves, with their rooms and their records, which the owner deletes one at a
+// time or, from 1.20, all those of the Drop Ins that have ended at once.
 import type * as App from '@/src/shared/protocols/generated/app';
 
 import type { CloudResponse } from '../../transport';
@@ -32,7 +33,7 @@ import {
   type Member,
   type State,
 } from './model';
-import { answerWithin, NOT_SUPPORTED, speaksSince } from './updates';
+import { answerWithin, countRelay, NOT_SUPPORTED, speaksSince } from './updates';
 import { Answered, empty, json, problem, typed, type Incoming } from './wire';
 
 // The cloud link that carries Drop In (3.15, Drop In), and the safety class whose allowing lets
@@ -48,6 +49,8 @@ const ERROR = 'error';
 const IDENTITY = 'person-';
 // The detail of drop_in_not_allowed, which does not say which guard refused (ADR-0027, 5.2).
 const NOT_NOW = 'The device does not take a Drop In now.';
+// RFC 6585, 4: a request past a rate.
+const TOO_MANY_REQUESTS = 429;
 
 /** Whether `device` takes Drop Ins: its latest hello speaks the cloud link 3.15 or later, and
  *  carries `drop_in`, which only a device that takes them sends. */
@@ -64,17 +67,26 @@ export function dropInAnswer(state: State, device: Device): App.DeviceDropIn | u
 }
 
 /**
- * Relay the setting `on` to the device, as the cloud relays an update request: what it knows
- * first, `drop_in_unavailable`, then `device_not_connected`, and then the device's answer,
- * within `device_answer_timeout`, `504` past it. Its answer sets its `drop_in` whenever it
- * comes, as every `device.changed` does (the app API 1.17, Dropping in: Its setting).
+ * Relay the setting `on` to the device, for `accountId`, as the cloud relays an update request:
+ * what it knows first, `drop_in_unavailable`, then `device_not_connected`, then `429` past the
+ * rates of the requests relayed when it turns Drop In on, and never when it turns it off, so that
+ * anyone of the home stops at once whoever hears the room (the app API 1.22, How often a device
+ * is asked), and then the device's answer, within `device_answer_timeout`, `504` past it. Its
+ * answer sets its `drop_in` whenever it comes, as every `device.changed` does (the app API 1.17,
+ * Dropping in: Its setting).
  */
-export async function relayDropIn(context: Context, device: Device, on: boolean): Promise<void> {
+export async function relayDropIn(
+  context: Context,
+  accountId: string,
+  device: Device,
+  on: boolean,
+): Promise<void> {
   if (!context.state.dropInService || !takesDropIn(device)) {
     throw typed('drop_in_unavailable', 'the service or the device takes no Drop In');
   }
   const { session } = device;
   if (session === undefined) throw typed('device_not_connected', 'the device is not connected');
+  if (on) countRelay(context, accountId, device);
   const asked: Promise<DropInAnswer> = session.configureDropIn?.(on) ?? notSupported();
   const answered = asked.then((answer) => {
     if ('drop_in' in answer && device.dropIn !== undefined) {
@@ -120,6 +132,10 @@ export async function startDropIn(
     record = await open(context, request, principal, view, deviceId);
   } catch (error) {
     if (!(error instanceof Answered)) throw error;
+    // A request past a rate is kept for no key, as Stripe keeps no result of a request that its
+    // endpoint did not begin: the same key, once `Retry-After` has passed, makes a new request
+    // (the app API 1.22, How often a device is asked).
+    if (error.response.status === TOO_MANY_REQUESTS) return error.response;
     return keepFirstAnswer(context, principal, key, error.response, view.member.id);
   }
   const answer = json(dropInBody(context, record), 201);
@@ -176,6 +192,29 @@ export function deleteDropIn(context: Context, request: Incoming, ids: string[])
   return empty(204);
 }
 
+/**
+ * Delete the records of all the home's Drop Ins that have ended, for the owner alone, also when
+ * there is none (the app API 1.20, The records: Deleting all at once): a Drop In under way goes
+ * on, and keeps its record, and one that waits for its device has none. The cloud answers once
+ * they are deleted. It is idempotent, with no Idempotency-Key, and the service's switch does not
+ * stop it.
+ */
+export function deleteEndedDropIns(
+  context: Context,
+  request: Incoming,
+  [id]: string[],
+): CloudResponse {
+  const principal = authenticate(context, request);
+  const { member } = inHome(context, itemId(id), principal);
+  checkOwner(member);
+  for (const record of keptRecords(context)) {
+    if (record.homeId === member.homeId && record.endTime !== undefined) {
+      context.state.dropIns.delete(record.id);
+    }
+  }
+  return empty(204);
+}
+
 /** The device ended a Drop In under way on it, with its own `conversation.end`. One that it has
  *  not joined, it refuses instead. */
 export function deviceEnded(state: State, deviceId: string, conversation: string, reason: string) {
@@ -184,9 +223,10 @@ export function deviceEnded(state: State, deviceId: string, conversation: string
 }
 
 /**
- * Open a Drop In on the device: the first problem that holds, in the API's order, and then the
- * device's answer, within `device_answer_timeout`. While the cloud waits, what allowed the Drop
- * In can go: the cloud then ends it on the device, and answers as it would answer now.
+ * Open a Drop In on the device: the first problem that holds, in the API's order, `429` past the
+ * rates of the requests relayed the last of them (the app API 1.22), and then the device's answer,
+ * within `device_answer_timeout`. While the cloud waits, what allowed the Drop In can go: the cloud
+ * then ends it on the device, and answers as it would answer now.
  */
 async function open(
   context: Context,
@@ -208,6 +248,7 @@ async function open(
   }
   const { session } = device;
   if (session === undefined) throw typed('device_not_connected', 'the device is not connected');
+  countRelay(context, principal.accountId, device);
   const id = context.ids.next();
   const gone = new AbortController();
   const call: DropInCall = {

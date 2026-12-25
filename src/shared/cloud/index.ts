@@ -47,7 +47,8 @@ export type {
   Registered,
 } from './client';
 export { cloudTransport } from './connect';
-export { failureMessage } from './failures';
+export { asksToWait, failureMessage, relayWait, waitMessage } from './failures';
+export type { RelayWait } from './failures';
 export { everyPage } from './paging';
 export type { Page } from './paging';
 export {

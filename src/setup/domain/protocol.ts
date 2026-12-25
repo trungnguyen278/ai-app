@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
-// The values that set-up 2.4 fixes (platform/protocols/setup/README.md), written here once.
+// The values that set-up 2.5 fixes (platform/protocols/setup/README.md), written here once.
 
 /** The version the app speaks, in its `hello`. */
-export const PROTOCOL = '2.4';
+export const PROTOCOL = '2.5';
 
 /** The major version of `version`, such as `2` for `2.0`: two sides speak if theirs match. */
 export function major(version: string): string {
   return version.split('.')[0];
 }
+
+/** The random bytes of a registration's `jti`: at least 128 bits, which nobody can guess, since
+ *  the way back of a device that the cloud holds rests on it (The registration; the cloud link
+ *  3.17, Held for its home). */
+export const JTI_BYTES = 16;
 
 /** The label of the session's context (The session, SPAKE2+). */
 export const LABEL = 'ai-platform/setup/2';

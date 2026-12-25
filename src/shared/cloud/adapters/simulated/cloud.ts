@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The simulated cloud (ADR-0004, decision 3): the app API 1.19 in memory, behind the transport
+// The simulated cloud (ADR-0004, decision 3): the app API 1.22 in memory, behind the transport
 // port, as ai-cloud serves it. The development app runs on it with no cloud, and the tests run
 // on it end to end; ai-platform's examples are replayed against it, as against ai-cloud, so
 // that it keeps to the protocol. It is a development cloud: its provider signs anyone in, and it
@@ -87,8 +87,10 @@ const ROUTES: readonly (readonly [Method, RegExp, Handler])[] = [
     devices.configureDropIn,
   ],
   ['POST', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:openSetup$`), devices.openSetup],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/devices/${ID}:confirm$`), devices.confirmDevice],
   ['POST', new RegExp(`^/app/v1/homes/${ID}/drop-ins$`), dropIns.startDropIn],
   ['GET', new RegExp(`^/app/v1/homes/${ID}/drop-ins$`), dropIns.listDropIns],
+  ['POST', new RegExp(`^/app/v1/homes/${ID}/drop-ins:deleteEnded$`), dropIns.deleteEndedDropIns],
   ['GET', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}$`), dropIns.readDropIn],
   ['DELETE', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}$`), dropIns.deleteDropIn],
   ['POST', new RegExp(`^/app/v1/homes/${ID}/drop-ins/${ID}:end$`), dropIns.endDropIn],
@@ -156,13 +158,21 @@ export class SimulatedCloud implements Transport {
   }
 
   /**
-   * A simulated device connects, with the key it registered, and says in its hello what it is,
-   * and how its updates go (the cloud link, Hello): the cloud opens its session, with `session`
-   * as the device's side of it, refuses it with `update_required`, or knows no device with
-   * that key, as when it was removed (`invalid_client`).
+   * A simulated device connects, with the key it registered and, from the cloud link 3.17, the
+   * `jti` of the registration that it signed last, as its assertion names it, and says in its
+   * hello what it is, and how its updates go (the cloud link, Tokens from the server and Hello):
+   * the cloud opens its session, with `session` as the device's side of it, refuses it with
+   * `update_required`, knows no device with that key, as when it was removed (`invalid_client`),
+   * or holds it until a person of its home sets it up again or confirms it
+   * (`authorization_pending`).
    */
-  connectDevice(key: PublicJwk, hello: Hello, session: DeviceSession = {}): devices.HelloAnswer {
-    return devices.connect(this.context(), key, hello, session);
+  connectDevice(
+    key: PublicJwk,
+    hello: Hello,
+    session: DeviceSession = {},
+    registration?: string,
+  ): devices.HelloAnswer {
+    return devices.connect(this.context(), key, hello, session, registration);
   }
 
   /** A simulated device reports its updates in its session (the cloud link, `device.changed`). */

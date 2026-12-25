@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useText } from '@/src/shared/catalog';
-import { failureMessage, Refused } from '@/src/shared/cloud';
+import { asksToWait, failureMessage, Refused, relayWait, type RelayWait } from '@/src/shared/cloud';
 import { Button, haptic, Notice, SPACE, Text } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
 import { useOffline } from '@/src/shared/queries';
 
 import { late, unknownOutcome, type Outcome } from '../domain/later';
 import { useOpenSetup } from '../services/devices';
+import { useWaiting, WaitNotice } from './wait';
 
 type Translate = ReturnType<typeof useText>;
 
@@ -28,6 +30,9 @@ type Translate = ReturnType<typeof useText>;
  *   While its reads show it connected, as they may still after the refusal (ai-cloud#81) or once
  *   it is back, the request may be tried again, as a request that failed offers to retry it
  *   (Material Components for Android, Snackbar, read 2026-12-25).
+ *
+ * A request refused past a rate says when to ask again, and is offered again only then (the app
+ * API 1.22, How often a device is asked).
  */
 export function Network({
   home,
@@ -44,6 +49,8 @@ export function Network({
   const text = useText();
   const offline = useOffline();
   const request = useOpenSetup(home.id, device.id);
+  const [wait, setWait] = useState<RelayWait>();
+  const waiting = useWaiting(wait);
   const { setup } = device;
   // A refusal that took set-up away, such as a device that no longer opens it on request, still
   // says so.
@@ -61,6 +68,8 @@ export function Network({
       },
       onError: (error) => {
         haptic('error');
+        const refused = relayWait(error, Date.now());
+        if (refused !== undefined) setWait(refused);
         if (unknownOutcome(error)) onLater?.({ kind: 'unanswered' });
       },
     });
@@ -82,7 +91,7 @@ export function Network({
               variant="secondary"
               label={text('devices.network.retry')}
               onPress={open}
-              disabled={offline}
+              disabled={offline || waiting}
             />
           )}
         </>
@@ -99,11 +108,12 @@ export function Network({
             label={text('devices.network.change')}
             onPress={open}
             busy={request.isPending}
-            disabled={offline}
+            disabled={offline || waiting}
           />
         </>
       )}
-      {request.isError && !unreached && (
+      {waiting && wait !== undefined && <WaitNotice wait={wait} />}
+      {request.isError && !unreached && !asksToWait(request.error) && (
         <Notice role="alert" ink="danger">
           {refusal(text, request.error, name)}
         </Notice>

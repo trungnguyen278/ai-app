@@ -6,7 +6,7 @@ import { readDiscriminator, readSetupString, readTypedCode } from '@/src/setup/d
 import { DeviceRefused, NotConfirmed, SessionLost } from '@/src/setup/domain/errors';
 import { FragmentError, Joiner, split } from '@/src/setup/domain/fragments';
 import { decodeMessage, encodeMessage, readMessage, seqOf } from '@/src/setup/domain/messages';
-import { major, MAX_FRAGMENT } from '@/src/setup/domain/protocol';
+import { major, MAX_FRAGMENT, PROTOCOL } from '@/src/setup/domain/protocol';
 
 const bytes = (count: number) => Uint8Array.from({ length: count }, (_, index) => index % 251);
 
@@ -255,4 +255,12 @@ describe('errors', () => {
     expect(checkedBase64url('AQI')).toEqual(Uint8Array.of(1, 2));
     expect(() => checkedBase64url('A')).toThrow(new TypeError('a checked field is not base64url'));
   });
+});
+
+test('the app speaks the version of set-up that it is pinned to, in its hello', () => {
+  const { readFileSync } = jest.requireActual<typeof import('node:fs')>('node:fs');
+  const { join } = jest.requireActual<typeof import('node:path')>('node:path');
+  const path = join(__dirname, '..', '..', 'platform', 'protocols', 'setup', 'schema.json');
+  const { title } = JSON.parse(readFileSync(path, 'utf8')) as { title: string };
+  expect(title.endsWith(`, version ${PROTOCOL}`)).toBe(true);
 });
