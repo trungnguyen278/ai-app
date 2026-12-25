@@ -3,7 +3,14 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useText } from '@/src/shared/catalog';
-import { failureMessage, Refused, type ProblemCode } from '@/src/shared/cloud';
+import {
+  asksToWait,
+  failureMessage,
+  Refused,
+  relayWait,
+  type ProblemCode,
+  type RelayWait,
+} from '@/src/shared/cloud';
 import { haptic, Notice, SPACE, Switch, Text } from '@/src/shared/design';
 import { askLock } from '@/src/shared/lock';
 import type { App } from '@/src/shared/protocols';
@@ -11,6 +18,7 @@ import { useOffline } from '@/src/shared/queries';
 
 import { late, unknownOutcome, type Outcome } from '../domain/later';
 import { useConfigureDropIn } from '../services/devices';
+import { useWaiting, WaitNotice } from './wait';
 
 type Translate = ReturnType<typeof useText>;
 
@@ -20,7 +28,9 @@ type Translate = ReturnType<typeof useText>;
  * which the owner and the members turn on, right after the phone's own lock, and off (the app
  * API 1.18, Dropping in: Its setting), and whether the device allows its `privacy`
  * class, without which no one drops in, even with the setting on. The cloud relays a change to
- * the device at once: it is changed while the device is online.
+ * the device at once: it is changed while the device is online. Turned on past a rate, it says
+ * when to ask again, and is offered again only then; turning it off is never refused so, and stays
+ * offered (the app API 1.22, How often a device is asked).
  */
 export function DropIn({
   home,
@@ -38,6 +48,8 @@ export function DropIn({
   const offline = useOffline();
   const request = useConfigureDropIn(home.id, device.id);
   const [locking, setLocking] = useState(false);
+  const [wait, setWait] = useState<RelayWait>();
+  const waiting = useWaiting(wait);
   const { drop_in: dropIn } = device;
   // A refusal that took the setting away, such as the service's switch turned off, still says so.
   if (dropIn === undefined && !request.isError) return null;
@@ -57,6 +69,8 @@ export function DropIn({
       onSuccess: () => haptic('success'),
       onError: (error) => {
         haptic('error');
+        const refused = relayWait(error, Date.now());
+        if (refused !== undefined) setWait(refused);
         if (unknownOutcome(error)) onLater?.({ kind: 'unanswered' });
       },
     });
@@ -74,16 +88,18 @@ export function DropIn({
           onChange={(on) => {
             void change(on);
           }}
-          disabled={offline || locking || !device.connected}
+          // Only turning it on waits: turning it off is never refused for a rate.
+          disabled={offline || locking || !device.connected || (waiting && !dropIn.on)}
           busy={pending !== undefined}
         />
       )}
+      {waiting && wait !== undefined && <WaitNotice wait={wait} />}
       {dropIn?.allowed === false && (
         <Text variant="caption" ink="textMuted">
           {text('devices.drop_in.not_allowed', { name })}
         </Text>
       )}
-      {request.isError && (
+      {request.isError && !asksToWait(request.error) && (
         <Notice role="alert" ink="danger">
           {refusal(text, request.error, name)}
         </Notice>

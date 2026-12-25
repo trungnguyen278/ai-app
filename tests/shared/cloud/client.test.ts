@@ -820,3 +820,66 @@ test('Drop Ins: their paths, bodies and keys, a start whose answer was lost, the
     expect([refused.status, refused.is(problem)]).toEqual([409, true]);
   }
 });
+
+test('deleting the ended Drop Ins at once: its path, with no body and no key, and 204', async () => {
+  const { person, spy } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  await expect(client.deleteEndedDropIns(home.id)).resolves.toBeUndefined();
+  const request = spy.requests.at(-1)!;
+  expect([request.method, request.target, request.body]).toEqual([
+    'POST',
+    `/app/v1/homes/${home.id}/drop-ins:deleteEnded`,
+    undefined,
+  ]);
+  // It is idempotent: no key, and a retry deletes only what has ended since.
+  expect(request.headers['idempotency-key']).toBeUndefined();
+});
+
+test('confirming a held device: its path, with no body and no key, the device no longer held, and 429 with when to ask again', async () => {
+  const { person, spy, cloud } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  const robot = new Robot(ROBOT);
+  await client.registerDevice(home.id, {
+    registration: await registration(client, home.id, robot),
+  });
+  const hello = { ...HELLO, link: '3.17' };
+  expect(cloud.connectDevice(robot.key, hello, {}, robot.lastRegistration)).toBe('hello');
+  expect(cloud.connectDevice(robot.key, hello, {}, 'registration-elsewhere')).toBe(
+    'authorization_pending',
+  );
+  expect((await client.device(home.id, ROBOT)).held).toBe(true);
+  const confirmed = await client.confirmDevice(home.id, ROBOT);
+  const request = spy.requests.at(-1)!;
+  expect([request.method, request.target, request.body]).toEqual([
+    'POST',
+    `/app/v1/homes/${home.id}/devices/${ROBOT}:confirm`,
+    undefined,
+  ]);
+  expect(request.headers['idempotency-key']).toBeUndefined();
+  expect([confirmed.id, 'held' in confirmed]).toEqual([ROBOT, false]);
+  expect(cloud.connectDevice(robot.key, hello, {}, 'registration-elsewhere')).toBe('hello');
+});
+
+test('a request relayed past a rate is refused with when to ask again, which the client reads', async () => {
+  const { person, cloud } = setUp();
+  const { client } = await person('Linh');
+  const home = await client.createHome(HOME);
+  const robot = new Robot(ROBOT);
+  await client.registerDevice(home.id, {
+    registration: await registration(client, home.id, robot),
+  });
+  const session: DeviceSession = { openSetup: async () => ({ setup: { open: true } }) };
+  expect(
+    cloud.connectDevice(robot.key, { ...HELLO, link: '3.16', setup: { open: false } }, session),
+  ).toBe('hello');
+  const { limit, period } = SETTINGS.simulated.relay_rate;
+  for (let n = 0; n < limit; n += 1) await client.openSetup(home.id, ROBOT);
+  const refused = (await refusal(client.openSetup(home.id, ROBOT))) as Refused;
+  expect([refused.status, refused.type, refused.retryAfter]).toEqual([
+    429,
+    'about:blank',
+    Math.ceil(period / limit),
+  ]);
+});

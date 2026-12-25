@@ -2,6 +2,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 
+import { devicesOf } from '@/src/devices';
+
 import { dropInsOf } from '../domain/keys';
 import type { Media } from '../ports/media';
 import { Calls, type Call } from '../services/call';
@@ -16,7 +18,9 @@ const CallContext = createContext<Held | null>(null);
 /**
  * The person's Drop In, for every screen under it, through `media`: the app's root gives the one
  * that its cloud's rooms need (`mediaFor`), and a test its own. A Drop In's start and end change
- * the home's records, which are read again then.
+ * the home's records, which are read again then; and a start that the cloud refused has the home's
+ * devices read once, as after a refusal of any request relayed to a device, since another person
+ * or another phone may have changed what the page shows of it (the app API 1.22).
  */
 export function CallProvider({ media, children }: { media: Media; children: ReactNode }) {
   const queries = useQueryClient();
@@ -24,6 +28,7 @@ export function CallProvider({ media, children }: { media: Media; children: Reac
     media,
     calls: new Calls(media, {
       recorded: ({ homeId }) => void queries.invalidateQueries({ queryKey: dropInsOf(homeId) }),
+      refused: ({ homeId }) => void queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
     }),
   }));
   return <CallContext value={held}>{children}</CallContext>;

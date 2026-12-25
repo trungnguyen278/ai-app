@@ -410,3 +410,88 @@ test('each record goes drop_in_retention after its start, but one under way; all
     (sim.cloud as unknown as { state: { dropIns: Map<string, unknown> } }).state.dropIns.size,
   ).toBe(0);
 });
+
+describe('deleting the records of the Drop Ins that have ended at once (the app API 1.20)', () => {
+  const deleteEnded = (sim: Sim, token = sim.linh.access) =>
+    sim.send('POST', `${sim.base}:deleteEnded`, { token });
+
+  test('deletes every record of a Drop In that has ended, and keeps one under way, which keeps its record once it ends', async () => {
+    const sim = await withDropIn();
+    for (let n = 0; n < 3; n += 1) {
+      const { id } = (await sim.start()).body;
+      await sim.end(id);
+    }
+    const linhs = (await sim.start(sim.linh.access)).body.id;
+    const answer = await deleteEnded(sim);
+    expect([answer.status, answer.body]).toEqual([204, {}]);
+    // The cloud answers once they are deleted: a list read after the answer holds none of them.
+    expect((await sim.list()).map((record) => [record.id, record.end_time])).toEqual([
+      [linhs, undefined],
+    ]);
+    // The Drop In under way went on: nothing ended it.
+    expect(sim.session.ends.filter(([id]) => id === linhs)).toEqual([]);
+    await sim.end(linhs, sim.linh.access);
+    expect((await sim.list()).map((record) => [record.id, record.end_reason])).toEqual([
+      [linhs, 'user'],
+    ]);
+  });
+
+  test('answers 204 also when there is none, and a retry deletes only what has ended since', async () => {
+    const sim = await withDropIn();
+    expect((await deleteEnded(sim)).status).toBe(204);
+    const first = (await sim.start()).body.id;
+    expect((await deleteEnded(sim)).status).toBe(204);
+    expect((await sim.list()).map((record) => record.id)).toEqual([first]);
+    await sim.end(first);
+    expect((await deleteEnded(sim)).status).toBe(204);
+    expect(await sim.list()).toEqual([]);
+  });
+
+  test('leaves a Drop In that waits for its device, which has no record yet, as it is', async () => {
+    let join: () => void = () => undefined;
+    const sim = await withDropIn();
+    sim.session.joinReply = () =>
+      new Promise((resolve) => {
+        join = () => resolve({ joined: true });
+      });
+    const starting = sim.start();
+    await flush();
+    expect((await deleteEnded(sim)).status).toBe(204);
+    join();
+    const started = await starting;
+    expect(started.status).toBe(201);
+    expect((await sim.list()).map((record) => record.id)).toEqual([started.body.id]);
+  });
+
+  test("is the owner's alone, also for a member's own records, and the service's switch does not stop it", async () => {
+    const sim = await withDropIn();
+    const minhs = (await sim.start()).body.id;
+    await sim.end(minhs);
+    const refused = await deleteEnded(sim, sim.minh.access);
+    expect([refused.status, refused.body.type]).toEqual([403, '/app/v1/problems/role_required']);
+    expect((await sim.list(sim.minh.access)).map((record) => record.id)).toEqual([minhs]);
+    // Someone outside the home learns nothing of it.
+    const bao = await sim.signIn('Bao');
+    expect((await deleteEnded(sim, bao.access)).status).toBe(404);
+    expect((await sim.send('POST', `${sim.base}:deleteEnded`)).status).toBe(401);
+    sim.cloud.allowDropIn(false);
+    expect((await deleteEnded(sim)).status).toBe(204);
+    expect(await sim.list()).toEqual([]);
+  });
+
+  test("deletes the home's records only", async () => {
+    const sim = await withDropIn();
+    const linhs = (await sim.start(sim.linh.access)).body.id;
+    await sim.end(linhs, sim.linh.access);
+    // A home of Minh's own, whose records stay.
+    const other = (await sim.createHome(sim.minh.access)).body.id as string;
+    expect(
+      (
+        await sim.send('POST', `/app/v1/homes/${other}/drop-ins:deleteEnded`, {
+          token: sim.minh.access,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await sim.list()).map((record) => record.id)).toEqual([linhs]);
+  });
+});

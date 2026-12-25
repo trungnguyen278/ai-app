@@ -172,6 +172,58 @@ describe("the app waits longer than set-up's join_timeout, 60 s at most (2.4, Li
   });
 });
 
+describe("a simulated device allows no more failed attempts than set-up's attempts, 20 at most (2.5, Limits)", () => {
+  // The limit's value is written here as the set-up protocol writes it, so that a wrong constant
+  // fails.
+  const problem = "/setup/simulated/attempts must be at most set-up's attempts (2.5, Limits)";
+
+  function allowing(attempts: number) {
+    writeFileSync(join(directory, 'local.toml'), `[setup.simulated]\nattempts = ${attempts}\n`);
+    return () => loadSettings('production', directory);
+  }
+
+  test('a device that allows more stops the build, named', () => {
+    expect(allowing(21)).toThrow(new Error(`configuration: ${problem}`));
+  });
+
+  test('a device that allows the limit, or fewer, is enough', () => {
+    expect(allowing(20)).not.toThrow();
+    expect(allowing(1)).not.toThrow();
+  });
+});
+
+describe("the simulated cloud relays to a device no more than the app API's device_relay_rate: 30 at once, then 100 an hour, at most (1.22, Limits)", () => {
+  // The limit's values are written here as the app API writes them, so that a wrong constant
+  // fails: a rate takes `limit` at once, then `limit` each `period`.
+  const LIMIT = "the app API's device_relay_rate (1.22, Limits)";
+
+  function relaying(limit: number, period: number) {
+    writeFileSync(
+      join(directory, 'local.toml'),
+      `[cloud.simulated.device_relay_rate]\nlimit = ${limit}\nperiod = ${period}\n`,
+    );
+    return () => loadSettings('production', directory);
+  }
+
+  test.each([
+    ['more at once', [31, 3600], `takes at most ${LIMIT} at once`],
+    ['more an hour, 30 at once', [30, 1079], `takes at most ${LIMIT} an hour`],
+    ['more an hour, a few at once', [5, 179], `takes at most ${LIMIT} an hour`],
+  ] as const)('%s stops the build, named, without the values', (_, [limit, period], problem) => {
+    expect(relaying(limit, period)).toThrow(
+      new Error(`configuration: /cloud/simulated/device_relay_rate ${problem}`),
+    );
+  });
+
+  test.each([
+    ['30 at once, then 100 an hour', [30, 1080]],
+    ['a few at once, then 100 an hour', [5, 180]],
+    ['fewer', [10, 3600]],
+  ] as const)('%s is enough', (_, [limit, period]) => {
+    expect(relaying(limit, period)).not.toThrow();
+  });
+});
+
 test('a problem never shows the value', () => {
   writeFileSync(join(directory, 'local.toml'), '[app]\nandroid_package = "s3cr3t!"\n');
   expect(() => loadSettings('production', directory)).toThrow(/^(?!.*s3cr3t).*$/s);

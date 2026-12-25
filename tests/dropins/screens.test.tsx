@@ -19,11 +19,12 @@ import {
 import { SimulatedMedia } from '@/src/dropins/adapters/simulated';
 import { NoMedia } from '@/src/dropins/adapters/unavailable';
 import type { DeviceHello, Transport } from '@/src/shared/cloud';
+import { problem } from '@/src/shared/cloud/adapters/simulated/wire';
 import { runtimeSettings } from '@/src/shared/config';
 
 import { Account, signedIn, simulatedCloud } from '../account/render';
-import { renderScreen } from '../render';
-import { failing, OUTDATED, readAgain, untried } from '../shared/cloud/failing';
+import { goOffline, goOnline, renderScreen } from '../render';
+import { failing, OUTDATED, readAgain, roleRequired, untried } from '../shared/cloud/failing';
 import { Robot } from '../shared/cloud/robot';
 import { Session, UPDATING } from '../shared/cloud/updating';
 
@@ -64,8 +65,8 @@ const DROPPING: DeviceHello = {
 };
 
 /** Linh's home, with Minh a member, and her robot Bi, online with `hello` unless not. */
-async function withBi(hello: DeviceHello = DROPPING, connected = true) {
-  const linh = await signedIn('Linh', simulatedCloud());
+async function withBi(hello: DeviceHello = DROPPING, connected = true, clock?: () => number) {
+  const linh = await signedIn('Linh', simulatedCloud(clock));
   const home = await linh.api.createHome(HOME);
   const minh = await signedIn('Minh', linh.cloud);
   const { code } = await linh.api.createInvitation(home.id);
@@ -495,9 +496,14 @@ describe('the records', () => {
   });
 
   test('come a page at a time, the newest first', async () => {
-    const bi = await withBi();
+    // A Drop In every few seconds, within the rates of the requests relayed to a device, and
+    // the session's access token.
+    let now = Date.now();
+    const bi = await withBi(DROPPING, true, () => now);
+    const { relay_rate } = runtimeSettings().cloud.simulated;
     const { page_size } = runtimeSettings().cloud;
     for (let n = 0; n <= page_size; n += 1) {
+      now += (relay_rate.period / relay_rate.limit) * 1000;
       const dropIn = await bi.linh.api.startDropIn(bi.home.id, bi.device.id);
       await bi.linh.api.endDropIn(bi.home.id, dropIn.id);
     }
@@ -545,6 +551,205 @@ describe('the records', () => {
     await act(async () => held.shift()?.());
     await waitFor(() => expect(screen.getAllByRole('button', named)).toHaveLength(1));
     expect(screen.getByRole('button', named)).toBeEnabled();
+  });
+});
+
+describe('deleting all the records of the Drop Ins that have ended (the app API 1.20)', () => {
+  const DELETE_ALL = { name: 'Delete all Drop In history' };
+  const TITLE = 'Delete all Drop In history?';
+  const MESSAGE =
+    'This deletes the records of every Drop In that has ended. A Drop In under way goes on, and keeps its record.';
+
+  /** Linh's two Drop Ins, ended, and Minh's, under way. */
+  async function withRecords() {
+    const bi = await withBi();
+    for (let n = 0; n < 2; n += 1) {
+      const dropIn = await bi.linh.api.startDropIn(bi.home.id, bi.device.id);
+      await bi.linh.api.endDropIn(bi.home.id, dropIn.id);
+    }
+    await bi.minh.api.startDropIn(bi.home.id, bi.device.id);
+    return bi;
+  }
+
+  test('the owner deletes them, once the phone confirms it, and the one under way stays', async () => {
+    const bi = await withRecords();
+    await lookBack(bi);
+    const alert = dialogs();
+    expect(await screen.findAllByText(`${v('Linh')} dropped in on ${v('Bi')}`)).toHaveLength(2);
+    await fireEvent.press(screen.getByRole('button', DELETE_ALL));
+    expect(alert).toHaveBeenCalledWith(TITLE, MESSAGE, expect.any(Array));
+    await press(alert, 'cancel');
+    expect((await bi.linh.api.dropIns(bi.home.id)).drop_ins).toHaveLength(3);
+    await fireEvent.press(screen.getByRole('button', DELETE_ALL));
+    await press(alert, 'destructive');
+    // The page reads the records again after the answer: Minh's, under way, alone.
+    await waitFor(() =>
+      expect(screen.queryByText(`${v('Linh')} dropped in on ${v('Bi')}`)).toBeNull(),
+    );
+    expect(screen.getByText(`${v('Minh')} dropped in on ${v('Bi')}`)).toBeOnTheScreen();
+    expect(screen.getByText(/^Under way, since /)).toBeOnTheScreen();
+    expect(bi.session.ends).toEqual([
+      [bi.session.starts[0].conversation, 'user'],
+      [bi.session.starts[1].conversation, 'user'],
+    ]);
+    // Nothing that has ended is left: the page no longer offers it.
+    expect(screen.queryByRole('button', DELETE_ALL)).toBeNull();
+  });
+
+  test('is offered to the owner alone, and only while a record shows a Drop In that has ended', async () => {
+    const bi = await withBi();
+    await lookBack(bi);
+    expect(await screen.findByText(NO_RECORDS)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', DELETE_ALL)).toBeNull();
+    await screen.unmount();
+    await bi.minh.api.startDropIn(bi.home.id, bi.device.id);
+    await lookBack(bi);
+    expect(await screen.findByText(/^Under way, since /)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', DELETE_ALL)).toBeNull();
+    await screen.unmount();
+    const [minhs] = (await bi.minh.api.dropIns(bi.home.id)).drop_ins;
+    await bi.minh.api.endDropIn(bi.home.id, minhs.id);
+    await lookBack(bi, { who: 'minh' });
+    expect(await screen.findByText(`${v('Minh')} dropped in on ${v('Bi')}`)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', DELETE_ALL)).toBeNull();
+  });
+
+  test('is offered over a page that shows only Drop Ins under way while more pages may hold some that have ended', async () => {
+    const bi = await withBi();
+    const dropIn = await bi.linh.api.startDropIn(bi.home.id, bi.device.id);
+    await bi.linh.api.endDropIn(bi.home.id, dropIn.id);
+    await bi.minh.api.startDropIn(bi.home.id, bi.device.id);
+    // Pages of one record: the first shows Minh's, under way.
+    const transport: Transport = {
+      send: (request) =>
+        bi.cloud.send(
+          request.target.includes('/drop-ins?')
+            ? { ...request, target: request.target.replace(/page_size=[0-9]+/, 'page_size=1') }
+            : request,
+        ),
+    };
+    await lookBack(bi, { transport });
+    expect(await screen.findByText(/^Under way, since /)).toBeOnTheScreen();
+    expect(screen.getByRole('button', DELETE_ALL)).toBeOnTheScreen();
+  });
+
+  test("goes one at a time: while all are deleted, a record's deletion waits", async () => {
+    const bi = await withRecords();
+    // Linh's way to the cloud, which holds each deletion until the test lets it go.
+    const held: (() => void)[] = [];
+    const transport: Transport = {
+      send: (request) =>
+        request.method === 'DELETE' || request.target.endsWith(':deleteEnded')
+          ? new Promise((resolve) => held.push(() => resolve(bi.cloud.send(request))))
+          : bi.cloud.send(request),
+    };
+    await lookBack(bi, { transport });
+    const alert = dialogs();
+    const named = {
+      name: new RegExp(`^Delete the record of ${v('Linh')} dropping in on ${v('Bi')}, `),
+    };
+    await fireEvent.press(await screen.findByRole('button', DELETE_ALL));
+    await press(alert, 'destructive');
+    await waitFor(() => expect(held).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', DELETE_ALL)).toBeDisabled());
+    for (const each of screen.getAllByRole('button', named)) expect(each).toBeDisabled();
+    await act(async () => held.shift()!());
+    await waitFor(() => expect(screen.queryAllByRole('button', named)).toHaveLength(0));
+  });
+
+  test('a record deleted first keeps the deletion of them all waiting', async () => {
+    const bi = await withRecords();
+    const held: (() => void)[] = [];
+    const transport: Transport = {
+      send: (request) =>
+        request.method === 'DELETE'
+          ? new Promise((resolve) => held.push(() => resolve(bi.cloud.send(request))))
+          : bi.cloud.send(request),
+    };
+    await lookBack(bi, { transport });
+    const alert = dialogs();
+    const named = {
+      name: new RegExp(`^Delete the record of ${v('Linh')} dropping in on ${v('Bi')}, `),
+    };
+    const [first] = await screen.findAllByRole('button', named);
+    await fireEvent.press(first);
+    await press(alert, 'destructive');
+    await waitFor(() => expect(held).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', DELETE_ALL)).toBeDisabled());
+    await act(async () => held.shift()!());
+    await waitFor(() => expect(screen.getByRole('button', DELETE_ALL)).toBeEnabled());
+  });
+
+  test('refused for the role, as when another phone handed the home over, says that the owner alone deletes them', async () => {
+    const bi = await withRecords();
+    const transport = roleRequired(bi.cloud, (request) => request.target.endsWith(':deleteEnded'));
+    await lookBack(bi, { transport });
+    const alert = dialogs();
+    await fireEvent.press(await screen.findByRole('button', DELETE_ALL));
+    await press(alert, 'destructive');
+    expect(
+      await screen.findByRole('alert', {
+        name: "Only the home's owner can delete its Drop In history.",
+      }),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByText(`${v('Linh')} dropped in on ${v('Bi')}`)).toHaveLength(2);
+  });
+
+  test('offline, waits for the network', async () => {
+    const bi = await withRecords();
+    await lookBack(bi);
+    expect(await screen.findByRole('button', DELETE_ALL)).toBeEnabled();
+    await goOffline();
+    try {
+      await waitFor(() => expect(screen.getByRole('button', DELETE_ALL)).toBeDisabled());
+    } finally {
+      await goOnline();
+    }
+  });
+});
+
+describe('a start refused past a rate (the app API 1.22)', () => {
+  test('says when to try again, reads the devices once, and the page offers it again only once the wait has passed', async () => {
+    const bi = await withBi();
+    let devicesRead = 0;
+    let refusing = true;
+    const transport: Transport = {
+      send: async (request) => {
+        if (request.method === 'GET' && /\/devices$/.test(request.target.split('?')[0])) {
+          devicesRead += 1;
+        }
+        if (refusing && request.method === 'POST' && request.target.endsWith('/drop-ins')) {
+          return problem(429, 'too many requests', { 'retry-after': '6' }).response;
+        }
+        return bi.cloud.send(request);
+      },
+    };
+    await look(bi, { transport });
+    const reads = devicesRead;
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
+      const says = 'Too many requests in a short time. Try again in 6 seconds.';
+      // The call screen says it, and so does the page under it, beside the device's button,
+      // which waits.
+      expect(await screen.findAllByRole('alert', { name: says })).toHaveLength(2);
+      expect(bi.session.starts).toEqual([]);
+      await waitFor(() => expect(devicesRead).toBe(reads + 1));
+      expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeDisabled();
+      await act(async () => {
+        jest.advanceTimersByTime(6_100);
+      });
+      await waitFor(() => expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeEnabled());
+      // The call screen, which waits for Done, still says why it ended; the page no longer.
+      expect(screen.getAllByRole('alert', { name: says })).toHaveLength(1);
+      expect(bi.session.starts).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+    refusing = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    await fireEvent.press(screen.getByRole('button', DROP_IN_ON_BI));
+    await waitFor(() => expect(bi.session.starts).toHaveLength(1));
   });
 });
 

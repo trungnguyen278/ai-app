@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Setting a device up over Bluetooth LE, set-up 2.4 (docs/architecture.md, Modules; ADR-0013 of
+// Setting a device up over Bluetooth LE, set-up 2.5 (docs/architecture.md, Modules; ADR-0013 of
 // ai-platform): what other modules and the routes may import.
 export { radioFor } from './adapters/connect';
 export { SimulatedDevice } from './adapters/simulated/device';

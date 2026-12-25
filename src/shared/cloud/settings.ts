@@ -4,7 +4,8 @@
 /** The address that runs the app API inside the app, in memory, instead of a cloud's. */
 export const SIMULATED = 'simulated';
 
-/** At most `limit` in each `period` of seconds. */
+/** `limit` at once, then one every `period` / `limit` seconds: any span of T seconds takes
+ *  `limit` + T x `limit` / `period` at most, as ai-cloud counts its rates (GCRA). */
 export interface Rate {
   limit: number;
   period: number;
@@ -42,6 +43,10 @@ export interface SimulatedSettings {
   nonce_rate: Rate;
   invitation_rate: Rate;
   challenge_rate: Rate;
+  /** The requests that one account has the cloud relay to devices (the app API 1.22). */
+  relay_rate: Rate;
+  /** The requests that the cloud relays to one device, whoever asks (the app API 1.22). */
+  device_relay_rate: Rate;
 }
 
 /** How the app reaches the cloud; config/base.toml says what each setting is. */

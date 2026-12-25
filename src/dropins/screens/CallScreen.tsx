@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 
 import { useText } from '@/src/shared/catalog';
-import { failureMessage } from '@/src/shared/cloud';
+import { failureMessage, relayWait, waitMessage } from '@/src/shared/cloud';
 import { Button, Notice, Screen, SPACE, Text } from '@/src/shared/design';
 import { goBack } from '@/src/shared/navigation';
 
@@ -108,12 +108,18 @@ function Awake() {
   return null;
 }
 
-/** What the screen says of a Drop In that has ended: why the cloud refused it, or why it ended. */
+/** What the screen says of a Drop In that has ended: why the cloud refused it, with when to ask
+ *  again past a rate (the app API 1.22), or why it ended. */
 function ended(text: ReturnType<typeof useText>, call: Extract<Call, { phase: 'ended' }>): string {
   const { name } = call.callee;
   const { end } = call;
   if (end.kind === 'lost') return text('dropins.ended.lost', { name });
   if (end.kind === 'ended') return text(`dropins.ended.${endOf(end.reason)}`, { name });
+  const wait = relayWait(end.error, 0);
+  if (wait !== undefined) {
+    const { id, count } = waitMessage(wait.seconds);
+    return text(id, { count });
+  }
   const refusal = refusalOf(end.error);
   return refusal === undefined
     ? text(failureMessage(end.error))

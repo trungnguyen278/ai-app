@@ -205,16 +205,35 @@ export function page<T extends { id: string }>(
 
 /** 429, with how long to wait, if `subject` has had its share of `rate`; else counts it. */
 export function limitRate(context: Context, name: string, subject: string, rate: Rate): void {
-  const key = `${name}\n${subject}`;
-  const period = rate.period * 1000;
-  const times = (context.state.asked.get(key) ?? []).filter((time) => time > context.now - period);
-  if (times.length >= rate.limit) {
-    const wait = Math.ceil((times[0] + period - context.now) / 1000);
-    context.state.asked.set(key, times);
-    throw problem(429, 'too many requests', { 'retry-after': String(Math.max(1, wait)) });
+  takeRates(context, [[name, subject, rate]]);
+}
+
+/**
+ * Count one action against each of `rates`, a rate's name, the subject it counts for and its
+ * settings, as ai-cloud's rates count it (GCRA, its shared/rates.py): each rate keeps the time
+ * that its subject's next action is due at the steady rate, one every `period` / `limit`, and
+ * takes an action while that time is no more than `period` ahead. The action is taken by every
+ * rate, or by none: past any, it is 429, with `Retry-After` in whole seconds, rounded up, until
+ * all of them would take it (RFC 9110, 10.2.3), and counts for none (the app API 1.22, How often
+ * a device is asked).
+ */
+export function takeRates(
+  context: Context,
+  rates: readonly (readonly [name: string, subject: string, rate: Rate])[],
+): void {
+  const { now } = context;
+  let wait = 0;
+  const dues = rates.map(([name, subject, rate]) => {
+    const key = `${name}\n${subject}`;
+    const period = rate.period * 1000;
+    const next = Math.max(context.state.due.get(key) ?? now, now) + period / rate.limit;
+    wait = Math.max(wait, next - period - now);
+    return [key, next] as const;
+  });
+  if (wait > 0) {
+    throw problem(429, 'too many requests', { 'retry-after': String(Math.ceil(wait / 1000)) });
   }
-  times.push(context.now);
-  context.state.asked.set(key, times);
+  for (const [key, next] of dues) context.state.due.set(key, next);
 }
 
 /** The request's Idempotency-Key: 400 if it has none, or one that is not a quoted UUID. */

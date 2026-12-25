@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The simulated cloud's devices (the app API, Devices), as ai-cloud's devices service and routes
-// do them: challenges, registrations, a home's devices, their names, removing one, and the
-// update requests, Drop In settings and requests to open set-up relayed to one. The devices' own
-// side, their control channels, is the simulation's: a device says when it connects, with the
-// key it registered, what it is, its updates, its Drop In setting and its set-up, and answers the
-// requests relayed to it.
+// do them: challenges, registrations, a home's devices, their names, removing one, confirming one
+// that the cloud holds, and the update requests, Drop In settings and requests to open set-up
+// relayed to one, within the rates of the requests relayed. The devices' own side, their control
+// channels, is the simulation's: a device says when it connects, with the key it registered, the
+// registration it signed last, what it is, its updates, its Drop In setting and its set-up, and
+// answers the requests relayed to it.
 import type { CloudResponse } from '../../transport';
 import {
   authenticate,
@@ -112,6 +113,8 @@ export function registerDevice(context: Context, request: Incoming, [id]: string
  * The device that signed the registration, in the home: as it was, if it is there with the same
  * key, or new there with `name`. A device that lost what it kept, but not its key, registers
  * again into its home, which keeps its name, and takes the registration's only if it has none.
+ * Either way the cloud keeps the registration's `jti`, which the device's assertions then name,
+ * and a registration into its home ends a hold on it (the cloud link 3.17, Held for its home).
  */
 function bind(
   context: Context,
@@ -136,6 +139,8 @@ function bind(
       holder.name = name;
       holder.version += 1;
     }
+    holder.registration = verified.jti;
+    holder.held = undefined;
     return { device: holder, added: false };
   }
   // The limit counts new devices only: a full home takes back one that lost what it kept.
@@ -149,6 +154,7 @@ function bind(
     key: verified.key,
     ...(name === undefined ? {} : { name }),
     connected: false,
+    ...(verified.jti === undefined ? {} : { registration: verified.jti }),
     createTime: context.now,
     version: 1,
   };
@@ -203,6 +209,28 @@ export function removeDevice(context: Context, request: Incoming, ids: string[])
   return empty(204);
 }
 
+/**
+ * Confirm a device that the cloud holds, for the owner or a member (the app API 1.21, Confirming
+ * a held device): the cloud keeps what its latest held assertion named as the registration that
+ * binds it, so that its next request gets a token. One whose held assertion named none keeps the
+ * registration that bound it, and is taken as a device that has never named one, so that one that
+ * fell back to older software is held only once (the cloud link 3.17, Held for its home). One that
+ * is not held is as it was: the request is idempotent, with no Idempotency-Key.
+ */
+export function confirmDevice(context: Context, request: Incoming, ids: string[]): CloudResponse {
+  const principal = authenticate(context, request);
+  const [homeId, deviceId] = ids.map(itemId);
+  inHome(context, homeId, principal);
+  const device = deviceIn(context, homeId, deviceId);
+  const { held } = device;
+  if (held !== undefined) {
+    if (held.named === undefined) device.named = false;
+    else device.registration = held.named;
+    device.held = undefined;
+  }
+  return json(deviceAnswer(context, device));
+}
+
 // A device's updates (the app API, Updating a device), which the device decides.
 
 /** Ask the device to install the version that it reports as `available`. */
@@ -243,7 +271,7 @@ export async function configureDropIn(context: Context, request: Incoming, ids: 
   const { on } = request.json('drop_in_configure_request');
   const [homeId, deviceId] = ids.map(itemId);
   inHome(context, homeId, principal);
-  await relayDropIn(context, deviceIn(context, homeId, deviceId), on);
+  await relayDropIn(context, principal.accountId, deviceIn(context, homeId, deviceId), on);
   // Read back, as after an update request: a device that left the home meanwhile is `404`.
   return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
@@ -258,7 +286,7 @@ export async function openSetup(context: Context, request: Incoming, ids: string
   const principal = authenticate(context, request);
   const [homeId, deviceId] = ids.map(itemId);
   inHome(context, homeId, principal);
-  await relaySetup(context, deviceIn(context, homeId, deviceId));
+  await relaySetup(context, principal.accountId, deviceIn(context, homeId, deviceId));
   // Read back, as after an update request: a device that left the home meanwhile is `404`.
   return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
 }
@@ -276,7 +304,7 @@ async function askDevice(
   const [homeId, deviceId] = ids.map(itemId);
   inHome(context, homeId, principal);
   const device = deviceIn(context, homeId, deviceId);
-  await relay(context, device, asked);
+  await relay(context, principal.accountId, device, asked);
   // Read back: a device that left the home while the cloud waited for it is `404` (the app API
   // 1.13, Updating a device).
   return json(deviceAnswer(context, deviceIn(context, homeId, deviceId)));
@@ -284,24 +312,31 @@ async function askDevice(
 
 // The devices' side.
 
-/** How the cloud answers a hello (the cloud link, Hello and Update required): it opens a session
- *  (`hello`), refuses one whose software it no longer allows, or knows no such device, as its
- *  token endpoint refuses one that was removed (`invalid_client`). */
-export type HelloAnswer = 'hello' | 'update_required' | 'invalid_client';
+/** How the cloud answers a device that connects (the cloud link, Tokens from the server, Hello
+ *  and Update required): it opens a session (`hello`), refuses one whose software it no longer
+ *  allows, knows no such device, as its token endpoint refuses one that was removed
+ *  (`invalid_client`), or holds it, as its token endpoint does from 3.17
+ *  (`authorization_pending`). */
+export type HelloAnswer = 'hello' | 'update_required' | 'invalid_client' | 'authorization_pending';
 
 /**
- * The device whose key this is says what it is in its hello. The cloud keeps what it says, and
- * opens its session, with `session` as the device's side of it, unless it would refuse its
- * software, which it keeps all the same, so that the app sees how its update goes.
+ * The device whose key this is asks for a token, naming in `registration` the registration that
+ * it signed last, from the cloud link 3.17, then says what it is in its hello. The cloud holds a
+ * device that does not keep what the set-up that bound it gave it (`held`). Otherwise it keeps
+ * what the hello says, and opens its session, with `session` as the device's side of it, unless
+ * it would refuse its software, which it keeps all the same, so that the app sees how its update
+ * goes.
  */
 export function connect(
   context: Context,
   key: PublicJwk,
   hello: Hello,
   session: DeviceSession,
+  registration?: string,
 ): HelloAnswer {
   const device = context.state.deviceWithKey(thumbprint(key));
   if (device === undefined) return 'invalid_client';
+  if (held(device, registration)) return 'authorization_pending';
   device.description = { kind: hello.kind, model: hello.model, software: hello.software };
   device.link = hello.link;
   device.update = hello.update === undefined ? undefined : known(hello.update);
@@ -319,6 +354,26 @@ export function connect(
   device.noticed = new Set();
   notice(context.state, device);
   return 'hello';
+}
+
+/**
+ * Whether the token endpoint holds `device`, whose assertion names `registration` (the cloud link
+ * 3.17, Held for its home). A device whose binding has a registration recorded passes with an
+ * assertion that names it, or with one that names none while it has never named one, as a device
+ * of 3.16 does; any other assertion holds it, keeping what it named, and the device opens no
+ * session. A binding with none recorded is never held.
+ */
+function held(device: Device, registration: string | undefined): boolean {
+  const bound = device.registration;
+  if (bound === undefined) return false;
+  if (registration === bound || (registration === undefined && device.named !== true)) {
+    if (registration !== undefined) device.named = true;
+    return false;
+  }
+  device.held = { named: registration };
+  device.connected = false;
+  device.session = undefined;
+  return true;
 }
 
 /** The device reports its updates in a `device.changed`, in its session. */
@@ -392,6 +447,8 @@ function deviceAnswer(context: Context, device: Device) {
     ...(dropIn === undefined ? {} : { drop_in: dropIn }),
     // Only from a device that opens set-up on request (1.19), connected or not.
     ...(setup === undefined ? {} : { setup }),
+    // Only while the cloud holds it (1.21).
+    ...(device.held === undefined ? {} : { held: true }),
     create_time: instant(device.createTime),
     etag: etag(device.version),
   };

@@ -33,11 +33,13 @@ export interface PublicJwk {
   y: string;
 }
 
-/** Who a registration says the device is, and the thumbprint of its key. */
+/** Who a registration says the device is, the thumbprint of its key, and the registration's own
+ *  identifier, if it names one, which the device's assertions name from the cloud link 3.17. */
 export interface Registration {
   /** In lower case, as the cloud writes identifiers. */
   deviceId: string;
   key: string;
+  jti?: string;
 }
 
 /** A registration that does not verify; its message says which check failed. */
@@ -87,7 +89,8 @@ export function verifyRegistration(registration: string, audience: string): Regi
     throw new RegistrationInvalid('iss and sub are not identifiers');
   }
   if (issuer !== subject) throw new RegistrationInvalid('iss and sub differ');
-  return { deviceId: subject, key: thumbprint(jwk) };
+  const { jti } = claims;
+  return { deviceId: subject, key: thumbprint(jwk), ...(typeof jti === 'string' ? { jti } : {}) };
 }
 
 /** The thumbprint of a P-256 JWK (RFC 7638, 3.2): the SHA-256 of its required members, in

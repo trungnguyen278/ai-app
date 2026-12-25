@@ -101,6 +101,10 @@ online_timeout = 150
 # The devices in set-up of the simulated radio, for a phone with no robot nearby: their codes are
 # in the studio. Two, so that a typed code asks for the discriminator.
 devices = 2
+# The failed attempts with a code after which a simulated device closes set-up, as the robot's 20
+# (ai-robot, software/config/base.toml, [modules.setup]): at most set-up's attempts, 20 (the
+# set-up protocol 2.5, Limits), or loading the settings fails.
+attempts = 20
 # Seconds that each step of a simulated device's install takes, and between the hellos of one
 # that the cloud refused: short, so that the studio shows an install's states in turn.
 update_step = 2
@@ -146,6 +150,12 @@ update_poll = 2
 # any cloud waits for a device to answer a request (the app API 1.13, Limits): loading the
 # settings fails otherwise.
 follow_after_request = 10
+# Seconds that a device's page reads a device again, every update_poll, after someone in the home
+# confirmed it while the cloud held it, until it is online (the app API 1.21, Confirming a held
+# device): longer than the cloud link's reconnect_max, the longest that a held device waits before
+# it asks for a token again (the cloud link 3.17, Held for its home), 60 on the robot (ai-robot,
+# software/config/base.toml, [cloud] reconnect_max), with time for its token and its hello.
+follow_after_confirm = 90
 
 [cloud]
 # The cloud that the app talks to (ADR-0004, decision 6): "simulated", the app API run inside
@@ -244,6 +254,9 @@ media = "wss://media.simulated.invalid"
 # keeps calls and Drop Ins (the app API 1.17, Settings; ai-platform ADR-0027, decision 7.3).
 drop_in_retention = 7_776_000
 
+# Each rate below takes limit at once, then one every period / limit seconds, as ai-cloud counts its
+# rates (GCRA), and counts only what it takes.
+
 [cloud.simulated.nonce_rate]
 # How many nonces the phone gets: 10 a minute.
 limit = 10
@@ -258,3 +271,18 @@ period = 60
 # How many challenges to register a device one account gets: 10 a minute.
 limit = 10
 period = 60
+
+[cloud.simulated.relay_rate]
+# How many requests one account has the simulated cloud relay to devices, whichever it asks: 10 at
+# once, then 10 a minute, as the app API's starting point, after Google's Device Access for each
+# person (the app API 1.22, Settings). Past it, a request gets 429 and when to ask again, and the
+# device is not asked.
+limit = 10
+period = 60
+
+[cloud.simulated.device_relay_rate]
+# How many requests the simulated cloud relays to one device, whoever asks: 30 at once, then one
+# every 36 seconds, 100 an hour, the most that the app API allows (the app API 1.22, Limits), or
+# loading the settings fails.
+limit = 30
+period = 1080

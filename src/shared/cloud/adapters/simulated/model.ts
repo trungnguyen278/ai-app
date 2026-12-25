@@ -314,9 +314,17 @@ export interface Device {
   /** The versions that the cloud has noticed to it in that session (the cloud link, Update
    *  notices: each at most once a session). */
   noticed?: Set<string>;
+  /** The `jti` of the registration that bound it into its home, by a person of that home, or
+   *  that the home confirmed since: absent for a registration that named none (the cloud link
+   *  3.17, Held for its home). */
+  registration?: string;
+  /** Whether it has named its registration in an assertion that the cloud accepted. */
+  named?: boolean;
+  /** While the cloud holds it: what its latest held assertion named, a `jti`, or none. */
+  held?: { named: string | undefined };
   /** When it was registered into the home. */
   createTime: number;
-  /** Its name alone changes it: its connections and its hello do not. */
+  /** Its name alone changes it: its connections, its hello and its hold do not. */
   version: number;
 }
 
@@ -361,8 +369,9 @@ export class State {
   readonly firstAnswers = new Map<string, FirstAnswer>();
   /** The keys of the requests that still run, by account, then key. */
   readonly running = new Set<string>();
-  /** When each subject of each rate asked, by rate, then subject. */
-  readonly asked = new Map<string, number[]>();
+  /** When the next action of each subject of each rate is due at its steady rate, by rate, then
+   *  subject (`takeRates`). */
+  readonly due = new Map<string, number>();
   /** The lowest software that the cloud allows, by kind, then model (the cloud link, Update
    *  required). */
   readonly lowests = new Map<string, string>();

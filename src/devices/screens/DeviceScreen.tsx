@@ -10,6 +10,7 @@ import {
   Button,
   haptic,
   Notice,
+  Pulse,
   RADIUS,
   Screen,
   Skeleton,
@@ -31,6 +32,7 @@ import {
   NOTHING_LATER,
   readsLater,
   runs,
+  unknownOutcome,
   type Later,
   type LaterEvent,
   type Outcome,
@@ -39,6 +41,7 @@ import {
 import { following } from '../domain/updates';
 import {
   isRenamable,
+  useConfirmDevice,
   useDevices,
   useRemoveDevice,
   useRenameDevice,
@@ -51,11 +54,12 @@ import { RequiredUpdate, Updates } from './Updates';
 
 /**
  * One device of a home, as Apple's Home and Google's Home show one: its name and whether it is
- * online, an update that the cloud requires, what it is, its Wi-Fi network, its Drop In, its
- * updates, and renaming it and removing it from the home, for everyone in it (the app API 1.19).
- * Two devices may share a name: their pages tell them apart. While the device updates, or must,
- * the page reads it again every `update_poll` seconds, to follow its install, and so for a while
- * after a request whose outcome may come later (the app API 1.13, Updating a device).
+ * online, a hold of the cloud's or an update that the cloud requires, what it is, its Wi-Fi
+ * network, its Drop In, its updates, and renaming it and removing it from the home, for everyone
+ * in it (the app API 1.22). Two devices may share a name: their pages tell them apart. While the
+ * device updates, or must, the page reads it again every `update_poll` seconds, to follow its
+ * install, and so for a while after a request whose outcome may come later (the app API 1.13,
+ * Updating a device), and after a confirmation, until the device is online (1.21).
  */
 export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: string }) {
   return <OneHome homeId={homeId}>{(home) => <Device home={home} deviceId={deviceId} />}</OneHome>;
@@ -64,12 +68,17 @@ export function DeviceScreen({ homeId, deviceId }: { homeId: string; deviceId: s
 function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
   const text = useText();
   const offline = useOffline();
-  const { update_poll, follow_after_request } = runtimeSettings().devices;
-  const [later, tell] = useLater(follow_after_request);
+  const { update_poll, follow_after_request, follow_after_confirm } = runtimeSettings().devices;
+  const [later, tell] = useLater(follow_after_request, follow_after_confirm);
   const devices = useDevices(home.id, {
     interval: update_poll,
-    waits: (devices) =>
-      readsLater(later) || following(devices?.find((each) => each.id === deviceId)),
+    waits: (devices) => {
+      const found = devices?.find((each) => each.id === deviceId);
+      // After a confirmation, until the device is online; and not once a read shows it still
+      // held, as after one that never reached the cloud: nothing then comes later.
+      const joins = runs(later.joins) && found?.connected !== true && found?.held !== true;
+      return readsLater(later) || following(found) || joins;
+    },
   });
   const device = devices.data?.find((each) => each.id === deviceId);
   const readSince = useReadSinceOpened(
@@ -130,27 +139,31 @@ function Device({ home, deviceId }: { home: App.Home; deviceId: string }) {
       home={home}
       device={device}
       checking={runs(later.checks)}
+      joining={runs(later.joins)}
       onLater={(outcome) => tell({ type: 'answered', outcome })}
+      onConfirmed={() => tell({ type: 'confirmed' })}
     />
   );
 }
 
 /**
  * What the page knows of requests whose outcome may come later (`nextLater`), each while lasting
- * `seconds` after its latest start, as the app API asks: at least as long as the cloud waits for
- * a device's answer.
+ * `afterRequest` seconds after its latest start, as the app API asks: at least as long as the
+ * cloud waits for a device's answer; and of a confirmation, `afterConfirm` seconds, longer than a
+ * held device waits before it asks for a token again.
  */
-function useLater(seconds: number): [Later, Dispatch<LaterEvent>] {
+function useLater(afterRequest: number, afterConfirm: number): [Later, Dispatch<LaterEvent>] {
   const [later, tell] = useReducer(nextLater, NOTHING_LATER);
-  useTimeUp(later.checks, 'checks', seconds, tell);
-  useTimeUp(later.waits, 'waits', seconds, tell);
+  useTimeUp(later.checks, 'checks', afterRequest, tell);
+  useTimeUp(later.waits, 'waits', afterRequest, tell);
+  useTimeUp(later.joins, 'joins', afterConfirm, tell);
   return [later, tell];
 }
 
 /** Tells the page when the time of `span`'s latest start is up, `seconds` after it. */
 function useTimeUp(
   span: While,
-  which: 'checks' | 'waits',
+  which: 'checks' | 'waits' | 'joins',
   seconds: number,
   dispatch: Dispatch<LaterEvent>,
 ) {
@@ -166,16 +179,22 @@ function DeviceView({
   home,
   device,
   checking,
+  joining,
   onLater,
+  onConfirmed,
 }: {
   home: App.Home;
   device: App.Device;
   checking: boolean;
+  /** The page reads the device after a confirmation, until it is online. */
+  joining: boolean;
   onLater: (outcome: Outcome) => void;
+  onConfirmed: () => void;
 }) {
   const text = useText();
   const nameOf = useDeviceNames();
   const name = nameOf(device);
+  const held = device.held === true;
   return (
     <Screen scroll style={styles.page}>
       <Outdated reads={[HOMES_READ, { queryKey: devicesOf(home.id) }]} />
@@ -187,13 +206,103 @@ function DeviceView({
         )}
         <Text ink="textMuted">{text(device.connected ? 'devices.online' : 'devices.offline')}</Text>
       </View>
+      <Held home={home} device={device} name={name} joining={joining} onConfirmed={onConfirmed} />
       {device.update?.required === true && <RequiredUpdate device={device} name={name} />}
       <About device={device} />
       <Network home={home} device={device} name={name} onLater={onLater} />
       <DropIn home={home} device={device} name={name} onLater={onLater} />
       <Updates home={home} device={device} name={name} checking={checking} onLater={onLater} />
-      <Remove home={home} device={device} name={name} />
+      {/* A held device's removal is beside its confirmation, at the top. */}
+      {!held && <Remove home={home} device={device} name={name} />}
     </Screen>
+  );
+}
+
+/**
+ * A device that the cloud holds, at the top of its page (the app API 1.21, Confirming a held
+ * device; ai-platform ADR-0032): it lost what it kept, and someone outside the home set it up
+ * again, so it serves no one until a person of the home confirms it, or removes it, which the
+ * section offers side by side, as Ring has a device's owner approve or reject a transfer that
+ * someone else asked for (Ring, "Transfer ownership of a Ring device", read 2026-12-25). Before
+ * it confirms, the phone's own dialog asks whether the device is with the person: confirming one
+ * that someone else holds lets them in. Once confirmed, or perhaps confirmed, the page reads the
+ * device until it is online, and says that it waits for it meanwhile.
+ */
+function Held({
+  home,
+  device,
+  name,
+  joining,
+  onConfirmed,
+}: {
+  home: App.Home;
+  device: App.Device;
+  name: string;
+  joining: boolean;
+  onConfirmed: () => void;
+}) {
+  const text = useText();
+  const offline = useOffline();
+  const confirm = useConfirmDevice(home.id, device.id);
+  if (device.held !== true) {
+    if (!joining || device.connected) return null;
+    return (
+      <View style={styles.row}>
+        <Notice role="status" style={styles.grow}>
+          {text('devices.held.joining', { name })}
+        </Notice>
+        <View aria-hidden>
+          <Pulse />
+        </View>
+      </View>
+    );
+  }
+
+  function ask() {
+    Alert.alert(
+      text('devices.held.ask.title', { name }),
+      text('devices.held.ask.message', { name, home: home.name }),
+      [
+        { text: text('devices.device.cancel'), style: 'cancel' },
+        {
+          text: text('devices.held.ask.confirm'),
+          onPress: () =>
+            confirm.mutate(undefined, {
+              onSuccess: () => {
+                haptic('success');
+                onConfirmed();
+              },
+              onError: (error) => {
+                haptic('error');
+                // The confirmation may have reached the cloud, whose answer was lost.
+                if (unknownOutcome(error)) onConfirmed();
+              },
+            }),
+        },
+      ],
+    );
+  }
+
+  return (
+    <View testID="held" style={styles.section}>
+      <Notice role="status" ink="danger">
+        {text('devices.held.title', { name })}
+      </Notice>
+      <Text>{text('devices.held.detail', { name })}</Text>
+      <Button
+        label={text('devices.held.confirm')}
+        accessibilityLabel={text('devices.held.confirm.which', { name })}
+        onPress={ask}
+        busy={confirm.isPending}
+        disabled={offline}
+      />
+      {confirm.isError && (
+        <Notice role="alert" ink="danger">
+          {refusal(text, confirm.error)}
+        </Notice>
+      )}
+      <Remove home={home} device={device} name={name} />
+    </View>
   );
 }
 
@@ -368,4 +477,6 @@ const styles = StyleSheet.create({
   heading: { gap: SPACE.sm },
   section: { gap: SPACE.md },
   fact: { gap: SPACE.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm },
+  grow: { flex: 1 },
 });

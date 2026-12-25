@@ -337,8 +337,9 @@ test('challenges are limited for each account, and the limit says how long to wa
   const { challenge, later, minh } = await withHome({});
   const { limit, period } = SETTINGS.challenge_rate;
   for (let index = 0; index < limit; index++) expect((await challenge()).status).toBe(201);
+  // `limit` at once, then one every `period` / `limit` seconds, as ai-cloud's rates count (GCRA).
   const refused = await challenge();
-  expect([refused.status, refused.headers['retry-after']]).toEqual([429, String(period)]);
+  expect([refused.status, refused.headers['retry-after']]).toEqual([429, String(period / limit)]);
   expect((await challenge(minh.access)).status).toBe(201);
   later(period);
   expect((await challenge()).status).toBe(201);

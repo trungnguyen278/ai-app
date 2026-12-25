@@ -150,6 +150,22 @@ export function useConfigureDropIn(homeId: string, deviceId: string) {
 }
 
 /**
+ * Confirm a device that the cloud holds (the app API 1.21, Confirming a held device): the device
+ * as the cloud answered, no longer held, goes into the cache at once, and the devices are read
+ * again either way, since an answer lost may hide a confirmation made. Asked again, the cloud
+ * answers the same: the request is idempotent, and is never sent again by itself.
+ */
+export function useConfirmDevice(homeId: string, deviceId: string) {
+  const cloud = useCloud();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: () => cloud.confirmDevice(homeId, deviceId),
+    onSuccess: (device) => queries.setQueryData(devicesOf(homeId), answered(device)),
+    onSettled: () => queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
+  });
+}
+
+/**
  * Ask a device to open set-up (the app API 1.19, Opening set-up). The cloud relays it as an
  * update request: the device as its answer leaves it, set-up open, goes into the cache at once,
  * and the devices are read again either way, as after an update request.

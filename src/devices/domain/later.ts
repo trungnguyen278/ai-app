@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // What a device's page knows of a request whose outcome may come after the cloud's answer, and
 // so how long it reads the device again (the app API 1.13, Updating a device: An outcome that
-// comes later, and What the answer says of the outcome; the cloud link 3.9, Update requests).
+// comes later, and What the answer says of the outcome; the cloud link 3.9, Update requests), and
+// of a device confirmed while the cloud held it, which connects later (the app API 1.21,
+// Confirming a held device).
 import { Unavailable, Unreachable } from '@/src/shared/cloud';
 
 /**
@@ -57,6 +59,9 @@ export interface Later {
   checks: While;
   /** A request whose outcome is unknown may still reach the device. */
   waits: While;
+  /** A device confirmed while the cloud held it, or perhaps confirmed, asks for a token again:
+   *  the page reads it until it is online. */
+  joins: While;
   /** The channel that such a request asked for, while `waits` runs and no read shows it yet. */
   asked?: string;
 }
@@ -64,14 +69,17 @@ export interface Later {
 export type LaterEvent =
   /** The cloud answered a request: `outcome` may come later. */
   | { type: 'answered'; outcome: Outcome }
+  /** The device was confirmed, or may have been: it connects later. */
+  | { type: 'confirmed' }
   /** The time after the `count`th start of `which` is up. */
-  | { type: 'ended'; which: 'checks' | 'waits'; count: number }
+  | { type: 'ended'; which: 'checks' | 'waits' | 'joins'; count: number }
   /** A read shows the device on `channel`. */
   | { type: 'read'; channel: string | undefined };
 
 export const NOTHING_LATER: Later = {
   checks: { started: 0, ended: 0 },
   waits: { started: 0, ended: 0 },
+  joins: { started: 0, ended: 0 },
 };
 
 /** Whether `span` runs. */
@@ -101,32 +109,37 @@ export function movedLate(later: Later, channel: string | undefined): boolean {
  *   which may still come, unless it asks for one itself;
  * - a read that shows a late channel change starts `checks` from that read, since the device
  *   reads the channel's file only once it has the request (the cloud link's update-requests.json:
- *   its answer first, with the channel, then what the channel offers).
+ *   its answer first, with the channel, then what the channel offers);
+ * - a confirmation starts `joins` again, which nothing else changes.
  */
 export function nextLater(later: Later, event: LaterEvent): Later {
   switch (event.type) {
     case 'answered': {
       const { outcome } = event;
       if (outcome.kind === 'channel') {
-        return { checks: start(later.checks), waits: later.waits };
+        return { checks: start(later.checks), waits: later.waits, joins: later.joins };
       }
       return {
         checks: later.checks,
         waits: start(later.waits),
+        joins: later.joins,
         asked: outcome.channel ?? later.asked,
       };
     }
+    case 'confirmed':
+      return { ...later, joins: start(later.joins) };
     case 'ended': {
       const span = later[event.which];
       if (span.started !== event.count) return later;
       const ended = { started: span.started, ended: span.started };
-      return event.which === 'checks'
-        ? { ...later, checks: ended }
-        : { checks: later.checks, waits: ended };
+      if (event.which === 'checks') return { ...later, checks: ended };
+      if (event.which === 'joins') return { ...later, joins: ended };
+      // The channel asked for no longer comes: it is forgotten with its while.
+      return { checks: later.checks, waits: ended, joins: later.joins };
     }
     case 'read':
       if (!movedLate(later, event.channel)) return later;
-      return { checks: start(later.checks), waits: later.waits };
+      return { checks: start(later.checks), waits: later.waits, joins: later.joins };
   }
 }
 

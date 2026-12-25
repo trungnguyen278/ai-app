@@ -30,8 +30,10 @@ function unanswered(channel: string): LaterEvent {
   return { type: 'answered', outcome: { kind: 'unanswered', channel } };
 }
 
+const CONFIRMED: LaterEvent = { type: 'confirmed' };
+
 /** The time of the latest start of `which` is up. */
-function timeUp(later: Later, which: 'checks' | 'waits'): LaterEvent {
+function timeUp(later: Later, which: 'checks' | 'waits' | 'joins'): LaterEvent {
   return { type: 'ended', which, count: later[which].started };
 }
 
@@ -178,5 +180,33 @@ describe('each while has its own time', () => {
     const first = after(CHANNEL);
     const over = nextLater(first, timeUp(first, 'checks'));
     expect(runs(nextLater(over, CHANNEL).checks)).toBe(true);
+  });
+});
+
+describe('a device confirmed while the cloud held it (the app API 1.21)', () => {
+  test('starts a while of its own, which the requests leave as it is, and which leaves them', () => {
+    const joining = after(CONFIRMED);
+    expect([runs(joining.joins), readsLater(joining)]).toEqual([true, false]);
+    const asked = nextLater(nextLater(joining, CHANNEL), unanswered('beta'));
+    expect(asked.joins).toBe(joining.joins);
+    const confirmed = nextLater(asked, CONFIRMED);
+    expect([confirmed.checks, confirmed.waits, confirmed.asked]).toEqual([
+      asked.checks,
+      asked.waits,
+      'beta',
+    ]);
+    const over = nextLater(confirmed, timeUp(confirmed, 'joins'));
+    expect(runs(over.joins)).toBe(false);
+    expect([over.checks, over.waits, over.asked]).toEqual([asked.checks, asked.waits, 'beta']);
+    // The end of a request's while leaves the confirmation's running.
+    const waited = nextLater(confirmed, timeUp(confirmed, 'waits'));
+    expect(waited.joins).toBe(confirmed.joins);
+  });
+
+  test('a confirmation again starts its time again: the earlier end changes nothing', () => {
+    const first = after(CONFIRMED);
+    const again = nextLater(first, CONFIRMED);
+    expect(nextLater(again, timeUp(first, 'joins'))).toBe(again);
+    expect(runs(nextLater(again, timeUp(again, 'joins')).joins)).toBe(false);
   });
 });

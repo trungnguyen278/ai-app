@@ -47,6 +47,23 @@ export const DEVICE_ANSWER_TIMEOUT = 10;
  */
 export const JOIN_TIMEOUT = 60;
 
+/**
+ * The most failed attempts with a code after which a device closes set-up: `attempts`'s limit,
+ * which the simulated devices keep to (platform/protocols/setup/README.md, Limits, since 2.5).
+ */
+export const SETUP_ATTEMPTS = 20;
+
+/**
+ * The most requests that the cloud relays to a device, whoever asks: in any span of time, no more
+ * than `DEVICE_RELAY_AT_ONCE`, and `DEVICE_RELAY_HOURLY` more for each hour of the span
+ * (`device_relay_rate`'s limit, platform/protocols/app/README.md, Limits, since 1.22), which the
+ * simulated cloud's rate keeps to.
+ */
+export const DEVICE_RELAY_AT_ONCE = 30;
+export const DEVICE_RELAY_HOURLY = 100;
+
+const SECONDS_IN_AN_HOUR = 3600;
+
 type Table = { [key: string]: unknown };
 
 export interface Settings {
@@ -63,8 +80,8 @@ export interface Settings {
   session: { refresh_margin: number };
   queries: { retries: number; stale_time: number };
   offline_notice: { delay: number; back_online: number };
-  setup: { answer_timeout: number };
-  devices: { update_poll: number; follow_after_request: number };
+  setup: { answer_timeout: number; simulated: { attempts: number } };
+  devices: { update_poll: number; follow_after_request: number; follow_after_confirm: number };
   cloud: {
     address: string;
     links_host: string;
@@ -99,6 +116,8 @@ export interface Settings {
       nonce_rate: { limit: number; period: number };
       invitation_rate: { limit: number; period: number };
       challenge_rate: { limit: number; period: number };
+      relay_rate: { limit: number; period: number };
+      device_relay_rate: { limit: number; period: number };
     };
   };
 }
@@ -203,6 +222,28 @@ export function loadSettings(
   if (settings.setup.answer_timeout <= JOIN_TIMEOUT) {
     throw new Error(
       "configuration: /setup/answer_timeout must be more than set-up's join_timeout (2.4, Limits)",
+    );
+  }
+  // Set-up's limit on the failed attempts that a device allows (Limits): the simulated devices
+  // allow no more, so that the app API's bound on the codes tried holds for them too.
+  if (settings.setup.simulated.attempts > SETUP_ATTEMPTS) {
+    throw new Error(
+      "configuration: /setup/simulated/attempts must be at most set-up's attempts (2.5, Limits)",
+    );
+  }
+  // The app API's limit on the requests relayed to a device (Limits): a rate takes `limit` at
+  // once, then `limit` in each `period`, so that a span of T seconds takes `limit` + T x `limit`
+  // / `period` at most, which the limit bounds at once and for each hour.
+  const relayed = settings.cloud.simulated.device_relay_rate;
+  const relayLimit = "the app API's device_relay_rate (1.22, Limits)";
+  if (relayed.limit > DEVICE_RELAY_AT_ONCE) {
+    throw new Error(
+      `configuration: /cloud/simulated/device_relay_rate takes at most ${relayLimit} at once`,
+    );
+  }
+  if (relayed.limit * SECONDS_IN_AN_HOUR > DEVICE_RELAY_HOURLY * relayed.period) {
+    throw new Error(
+      `configuration: /cloud/simulated/device_relay_rate takes at most ${relayLimit} an hour`,
     );
   }
   return settings;

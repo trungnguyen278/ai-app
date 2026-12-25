@@ -6,7 +6,7 @@
 // relays to a device (Updating a device).
 import type * as App from '@/src/shared/protocols/generated/app';
 
-import type { Context } from './context';
+import { takeRates, type Context } from './context';
 import type {
   ChannelFile,
   Description,
@@ -226,18 +226,39 @@ export const NOT_SUPPORTED = 'not_supported';
 const REFUSALS = ['update_unavailable', 'update_in_progress', 'unknown_channel'] as const;
 
 /**
- * Relay `request` to the device, which `device_not_connected` refuses if its control channel
- * is closed, and wait for its answer, `device_answer_timeout` at most: `504` past it, also when
- * the device's connection is lost meanwhile (the app API 1.13, Updating a device: The cloud's
- * wait). Its answer sets its `update` whenever it comes, as every `device.changed` does; a
- * refusal is the app's problem of that code, and `not_supported` is `device_unsupported`.
+ * Count a request that the cloud is about to relay to `device` for `accountId` against the rates
+ * of the requests relayed, `relay_rate` for the account and `device_relay_rate` for the device,
+ * which take it both or neither: past either, `429`, and the device is not asked (the app API
+ * 1.22, How often a device is asked). It comes after the request's other problems, and before
+ * the device is asked.
  */
-export async function relay(context: Context, device: Device, request: UpdateRequest) {
+export function countRelay(context: Context, accountId: string, device: Device): void {
+  takeRates(context, [
+    ['relay', accountId, context.settings.relay_rate],
+    ['device relay', device.id, context.settings.device_relay_rate],
+  ]);
+}
+
+/**
+ * Relay `request` to the device, for `accountId`, which `device_not_connected` refuses if its
+ * control channel is closed, and the rates of the requests relayed past them, and wait for its
+ * answer, `device_answer_timeout` at most: `504` past it, also when the device's connection is
+ * lost meanwhile (the app API 1.13, Updating a device: The cloud's wait). Its answer sets its
+ * `update` whenever it comes, as every `device.changed` does; a refusal is the app's problem of
+ * that code, and `not_supported` is `device_unsupported`.
+ */
+export async function relay(
+  context: Context,
+  accountId: string,
+  device: Device,
+  request: UpdateRequest,
+) {
   if (!takesRequests(device)) {
     throw typed('device_unsupported', 'the device takes no update request');
   }
   const { session } = device;
   if (session === undefined) throw typed('device_not_connected', 'the device is not connected');
+  countRelay(context, accountId, device);
   const asked: Promise<UpdateAnswer> = session.answer?.(request) ?? notSupported();
   const answered = asked.then((answer) => {
     if ('update' in answer) device.update = known(answer.update);

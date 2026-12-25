@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { useCloud } from '@/src/account';
-import { devicesOf, useDevices, useDeviceNames } from '@/src/devices';
+import { devicesOf, useDevices, useDeviceNames, useWaiting, WaitNotice } from '@/src/devices';
 import { HOMES_READ, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
@@ -30,7 +30,9 @@ import { useCall, useCalls, useMedia } from './CallProvider';
  * Dropping in on a home's devices, as Alexa's Drop In lists the devices to drop in on (Amazon's
  * help, "Use Drop In", read 2026-12-24): each device that takes one, with why not when it cannot
  * now. The records are a page of their own, as Alexa's Recents are (`DropInHistoryScreen`). The
- * microphone is asked for before the device is, which chimes as the Drop In starts.
+ * microphone is asked for before the device is, which chimes as the Drop In starts. A device whose
+ * last start was refused past a rate is offered again once its wait has passed, which the page
+ * says meanwhile (the app API 1.22, How often a device is asked).
  */
 export function DropInScreen({ homeId }: { homeId: string }) {
   return <OneHome homeId={homeId}>{(home) => <DropInPage home={home} />}</OneHome>;
@@ -151,28 +153,55 @@ function Devices({
       ) : offered.length === 0 ? (
         <Text ink="textMuted">{text('dropins.devices.none')}</Text>
       ) : (
-        offered.map((device) => {
-          const name = nameOf(device);
-          const offer = offerOf(device);
-          return (
-            <View key={device.id} style={styles.item}>
-              <Text>{name}</Text>
-              {offer === 'ready' ? (
-                <Button
-                  label={text('dropins.start')}
-                  accessibilityLabel={text('dropins.start.on', { name })}
-                  onPress={() => onDropIn(device, name)}
-                  disabled={disabled || offline}
-                />
-              ) : (
-                <Text variant="caption" ink="textMuted">
-                  {text(`dropins.offer.${offer}`)}
-                </Text>
-              )}
-            </View>
-          );
-        })
+        offered.map((device) => (
+          <Offered
+            key={device.id}
+            device={device}
+            name={nameOf(device)}
+            disabled={disabled || offline}
+            onDropIn={onDropIn}
+          />
+        ))
       )}
+    </View>
+  );
+}
+
+/** A device that takes a Drop In: its button, while it takes one now and no wait after a start
+ *  refused past a rate runs, or why not. */
+function Offered({
+  device,
+  name,
+  disabled,
+  onDropIn,
+}: {
+  device: App.Device;
+  name: string;
+  disabled: boolean;
+  onDropIn: (device: App.Device, name: string) => void;
+}) {
+  const text = useText();
+  const calls = useCalls();
+  // The page renders again whenever the person's Drop In changes, a refusal included (`useCall`).
+  const wait = calls.waitOn(device.id);
+  const waiting = useWaiting(wait);
+  const offer = offerOf(device);
+  return (
+    <View style={styles.item}>
+      <Text>{name}</Text>
+      {offer === 'ready' ? (
+        <Button
+          label={text('dropins.start')}
+          accessibilityLabel={text('dropins.start.on', { name })}
+          onPress={() => onDropIn(device, name)}
+          disabled={disabled || waiting}
+        />
+      ) : (
+        <Text variant="caption" ink="textMuted">
+          {text(`dropins.offer.${offer}`)}
+        </Text>
+      )}
+      {offer === 'ready' && waiting && wait !== undefined && <WaitNotice wait={wait} />}
     </View>
   );
 }

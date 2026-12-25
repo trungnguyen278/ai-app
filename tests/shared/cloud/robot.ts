@@ -21,6 +21,9 @@ export class Robot {
   readonly key: PublicJwk;
   private readonly secret = p256.utils.randomSecretKey();
   private registrations = 0;
+  /** The `jti` of the registration that it signed last, which its assertions name from the cloud
+   *  link 3.17 (Tokens from the server). */
+  lastRegistration?: string;
 
   constructor(readonly id: string) {
     const point = p256.getPublicKey(this.secret, false);
@@ -54,6 +57,7 @@ export class Robot {
       jti: `registration-${this.registrations}`,
       ...change.claims,
     };
+    this.lastRegistration = typeof claims.jti === 'string' ? claims.jti : undefined;
     return this.sign(header, claims);
   }
 

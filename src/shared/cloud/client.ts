@@ -567,6 +567,22 @@ export class CloudClient {
   }
 
   /**
+   * Confirm a device that the cloud holds, for the owner and the members (the app API 1.21,
+   * Confirming a held device): the cloud answers with the device, no longer held, whose next
+   * request for a token gets one. One that is not held is as it was, so the request is idempotent,
+   * with no Idempotency-Key.
+   */
+  async confirmDevice(homeId: string, deviceId: string): Promise<App.Device> {
+    return this.body({
+      operation: 'confirmDevice',
+      method: 'POST',
+      path: `${API}/homes/${segment(homeId)}/devices/${segment(deviceId)}:confirm`,
+      success: [200],
+      answer: 'device',
+    });
+  }
+
+  /**
    * Drop in on a device, for anyone in the home (the app API 1.17, Dropping in: Starting one).
    * The cloud opens it on the device, and answers once the device has joined the room, with the
    * person's own way into it in `media`. A retry with the same key gets the same Drop In.
@@ -612,6 +628,21 @@ export class CloudClient {
   async deleteDropIn(homeId: string, dropInId: string): Promise<void> {
     const path = `/homes/${segment(homeId)}/drop-ins/${segment(dropInId)}`;
     await this.body(remove('deleteDropIn', path));
+  }
+
+  /**
+   * Delete the records of all the home's Drop Ins that have ended, for the owner alone, also when
+   * there is none (the app API 1.20, The records: Deleting all at once): a Drop In under way goes
+   * on, with its record. It is idempotent: a retry deletes only what has ended since.
+   */
+  async deleteEndedDropIns(homeId: string): Promise<void> {
+    await this.body({
+      operation: 'deleteEndedDropIns',
+      method: 'POST',
+      path: `${API}/homes/${segment(homeId)}/drop-ins:deleteEnded`,
+      success: [204],
+      answer: null,
+    });
   }
 
   // How every request goes.

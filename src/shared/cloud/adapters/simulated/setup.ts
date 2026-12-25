@@ -6,7 +6,7 @@ import type * as App from '@/src/shared/protocols/generated/app';
 
 import type { Context } from './context';
 import type { Device, SetupAnswer } from './model';
-import { answerWithin, NOT_SUPPORTED, speaksSince } from './updates';
+import { answerWithin, countRelay, NOT_SUPPORTED, speaksSince } from './updates';
 import { problem, typed } from './wire';
 
 // The cloud link that carries the request and the device's `setup` (3.16, Opening set-up).
@@ -27,17 +27,23 @@ function opensSetup(device: Device): boolean {
 }
 
 /**
- * Relay `setup.open` to the device, as the cloud relays an update request: what it knows first,
- * `device_unsupported`, then `device_not_connected`, and then the device's answer, within
+ * Relay `setup.open` to the device, for `accountId`, as the cloud relays an update request: what
+ * it knows first, `device_unsupported`, then `device_not_connected`, then `429` past the rates of
+ * the requests relayed (the app API 1.22), and then the device's answer, within
  * `device_answer_timeout`, `504` past it. Its answer sets its `setup` whenever it comes, as every
  * `device.changed` does.
  */
-export async function relaySetup(context: Context, device: Device): Promise<void> {
+export async function relaySetup(
+  context: Context,
+  accountId: string,
+  device: Device,
+): Promise<void> {
   if (!opensSetup(device)) {
     throw typed('device_unsupported', 'the device does not open set-up on request');
   }
   const { session } = device;
   if (session === undefined) throw typed('device_not_connected', 'the device is not connected');
+  countRelay(context, accountId, device);
   const asked: Promise<SetupAnswer> = session.openSetup?.() ?? notSupported();
   const answered = asked.then((answer) => {
     if ('setup' in answer) device.setup = answer.setup.open;
