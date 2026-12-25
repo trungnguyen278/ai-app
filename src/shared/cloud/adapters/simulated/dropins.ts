@@ -52,10 +52,11 @@ const NOT_NOW = 'The device does not take a Drop In now.';
 // RFC 6585, 4: a request past a rate.
 const TOO_MANY_REQUESTS = 429;
 
-/** Whether `device` takes Drop Ins: its latest hello speaks the cloud link 3.15 or later, and
- *  carries `drop_in`, which only a device that takes them sends. */
+/** Whether `device` takes Drop Ins: its latest session is of the cloud link 3.15 or later, and
+ *  its latest hello carries `drop_in`, which only a device that takes them sends (the app API
+ *  1.23, Reading a home's devices: `drop_in`). */
 export function takesDropIn(device: Device): boolean {
-  return device.dropIn !== undefined && speaksSince(device.link, DROP_IN_SINCE);
+  return device.dropIn !== undefined && speaksSince(device.sessionLink, DROP_IN_SINCE);
 }
 
 /** The device's `drop_in` as the app reads it: only while the service allows Drop In, from a

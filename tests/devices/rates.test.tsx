@@ -2,9 +2,11 @@
 // A request that the cloud relays to a device, refused past a rate, on the device's page (the app
 // API 1.22, How often a device is asked): what each section says, naming no one, with when to ask
 // again; that it sends nothing again by itself, reads the device once, and offers the request
-// again only once the wait has passed; and that turning Drop In off is offered meanwhile.
+// again only once the wait has passed, even on the page opened again meanwhile; and that turning
+// Drop In off is offered meanwhile.
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { DeviceScreen } from '@/src/devices';
 import type {
@@ -106,6 +108,9 @@ function limited(
 const relayedTo = (action: string) => (request: CloudRequest) =>
   request.target.endsWith(`:${action}`);
 
+const turningOn = (request: CloudRequest) =>
+  relayedTo('configureDropIn')(request) && request.body === '{"on":true}';
+
 async function look(bi: Bi, transport: Transport, who: 'linh' | 'minh' = 'linh') {
   await renderScreen(
     <Account transport={transport} secrets={bi[who].secrets}>
@@ -113,6 +118,27 @@ async function look(bi: Bi, transport: Transport, who: 'linh' | 'minh' = 'linh')
     </Account>,
   );
   await screen.findByRole('header', { name: 'About this device' });
+}
+
+/** The device's page, which Linh leaves and opens again, her session and its cache kept. */
+async function reopenable(bi: Bi, transport: Transport) {
+  const tree = (shown: boolean) => (
+    <Account transport={transport} secrets={bi.linh.secrets}>
+      {shown && <DeviceScreen homeId={bi.home.id} deviceId={bi.device.id} />}
+    </Account>
+  );
+  await renderScreen(tree(true));
+  await screen.findByRole('header', { name: 'About this device' });
+  return {
+    leave: async () => {
+      await screen.rerender(tree(false));
+      expect(screen.queryByRole('header', { name: 'About this device' })).toBeNull();
+    },
+    open: async () => {
+      await screen.rerender(tree(true));
+      await screen.findByRole('header', { name: 'About this device' });
+    },
+  };
 }
 
 async function advance(ms: number) {
@@ -205,9 +231,6 @@ describe('an update request past a rate', () => {
 });
 
 describe('turning Drop In on past a rate', () => {
-  const turningOn = (request: CloudRequest) =>
-    relayedTo('configureDropIn')(request) && request.body === '{"on":true}';
-
   test('says when to ask again, and offers it again only then', async () => {
     const bi = await withBi();
     const { sent, transport } = limited(bi.cloud, 6, turningOn);
@@ -260,4 +283,51 @@ test('offline, a wait that has passed leaves the request waiting for the network
   } finally {
     await goOnline();
   }
+});
+
+describe('the page left and opened again', () => {
+  test.each([
+    ['opening set-up', relayedTo('openSetup'), 'button', CHANGE],
+    ['an update request', relayedTo('installUpdate'), 'button', INSTALL],
+    ['turning Drop In on', turningOn, 'switch', SWITCH],
+  ] as const)(
+    'within the wait of %s, says what is left of it, and offers the request again only once it has passed',
+    async (_, refused, role, name) => {
+      const bi = await withBi();
+      const { sent, transport } = limited(bi.cloud, 6, refused);
+      const page = await reopenable(bi, transport);
+      jest.useFakeTimers();
+      await fireEvent.press(await screen.findByRole(role, name));
+      expect(await screen.findByRole('alert', { name: waiting(6) })).toBeOnTheScreen();
+      await page.leave();
+      await advance(2_000);
+      await page.open();
+      expect(screen.getByRole(role, name)).toBeDisabled();
+      expect(screen.getByRole('alert', { name: waiting(4) })).toBeOnTheScreen();
+      await advance(4_100);
+      await waitFor(() => expect(screen.getByRole(role, name)).toBeEnabled());
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(sent.relayed).toHaveLength(1);
+    },
+  );
+
+  test('once the wait has passed, says nothing of it, not even to VoiceOver for a moment', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+    const bi = await withBi();
+    const { transport } = limited(bi.cloud, 1, relayedTo('openSetup'));
+    const page = await reopenable(bi, transport);
+    jest.useFakeTimers();
+    announce.mockClear();
+    await fireEvent.press(screen.getByRole('button', CHANGE));
+    expect(await screen.findByRole('alert', { name: waiting(1) })).toBeOnTheScreen();
+    const said = (call: unknown[]) => waiting(1).test(String(call[0]));
+    expect(announce.mock.calls.filter(said)).toHaveLength(1);
+    await page.leave();
+    await advance(1_100);
+    await page.open();
+    expect(screen.getByRole('button', CHANGE)).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(announce.mock.calls.filter(said)).toHaveLength(1);
+  });
 });

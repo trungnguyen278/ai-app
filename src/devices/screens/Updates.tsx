@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 
+import { useWaits } from '@/src/account';
 import { useText } from '@/src/shared/catalog';
 import {
   asksToWait,
@@ -9,7 +9,6 @@ import {
   Refused,
   relayWait,
   type ProblemCode,
-  type RelayWait,
 } from '@/src/shared/cloud';
 import {
   Button,
@@ -42,7 +41,7 @@ import {
   type Offers,
 } from '../domain/updates';
 import { useUpdateRequest, type UpdateRequest } from '../services/devices';
-import { useWaiting, WaitNotice } from './wait';
+import { useWait, WaitNotice } from './wait';
 
 type Translate = ReturnType<typeof useText>;
 
@@ -81,8 +80,8 @@ export function RequiredUpdate({ device, name }: { device: App.Device; name: str
  * with its release notes, which open in the system's browser, and its install, as it waits, goes
  * or failed; then its automatic updates and its channel. The owner and the members install, cancel
  * and change only what the device takes now (`offers`). A request refused past a rate says when to
- * ask again, and none of them is offered until then, since each would be refused alike (the app
- * API 1.22, How often a device is asked).
+ * ask again, and none of the section's is offered until then, even on the page opened again
+ * meanwhile, since each would be refused alike (the app API 1.22, How often a device is asked).
  */
 export function Updates({
   home,
@@ -102,8 +101,9 @@ export function Updates({
   const text = useText();
   const offline = useOffline();
   const request = useUpdateRequest(home.id, device.id);
-  const [wait, setWait] = useState<RelayWait>();
-  const waiting = useWaiting(wait);
+  const waits = useWaits();
+  const wait = useWait(device.id, 'updates');
+  const waiting = wait !== undefined;
   const { update } = device;
   if (!updatesItself(update)) return null;
   const offer = offers(device);
@@ -122,7 +122,7 @@ export function Updates({
       onError: (error) => {
         haptic('error');
         const refused = relayWait(error, Date.now());
-        if (refused !== undefined) setWait(refused);
+        if (refused !== undefined) waits.hold(device.id, 'updates', refused);
         if (!unknownOutcome(error)) return;
         const channel = asked.action === 'configure' ? asked.changes.channel : undefined;
         onLater?.({ kind: 'unanswered', channel });
@@ -144,7 +144,7 @@ export function Updates({
           checking={checking}
         />
       )}
-      {waiting && wait !== undefined && <WaitNotice wait={wait} />}
+      {wait !== undefined && <WaitNotice wait={wait} />}
       {request.isError && !asksToWait(request.error) && (
         <Notice role="alert" ink="danger">
           {refusal(text, request.error, name)}
@@ -154,6 +154,8 @@ export function Updates({
         <Switch
           testID="update-automatic"
           label={text('devices.update.automatic')}
+          // `actions`, whatever `required`: the refused hello's while the device is required, its
+          // session's otherwise, which an older session may lack (the app API 1.23).
           detail={text(
             installsRequired(update)
               ? 'devices.update.automatic.detail.required'

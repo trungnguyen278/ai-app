@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { useCloud } from '@/src/account';
-import { devicesOf, useDevices, useDeviceNames, useWaiting, WaitNotice } from '@/src/devices';
+import { devicesOf, useDevices, useDeviceNames, useWait, WaitNotice } from '@/src/devices';
 import { HOMES_READ, OneHome } from '@/src/homes';
 import { useText } from '@/src/shared/catalog';
 import { failureMessage } from '@/src/shared/cloud';
@@ -32,7 +32,7 @@ import { useCall, useCalls, useMedia } from './CallProvider';
  * now. The records are a page of their own, as Alexa's Recents are (`DropInHistoryScreen`). The
  * microphone is asked for before the device is, which chimes as the Drop In starts. A device whose
  * last start was refused past a rate is offered again once its wait has passed, which the page
- * says meanwhile (the app API 1.22, How often a device is asked).
+ * says meanwhile, opened again or not (the app API 1.22, How often a device is asked).
  */
 export function DropInScreen({ homeId }: { homeId: string }) {
   return <OneHome homeId={homeId}>{(home) => <DropInPage home={home} />}</OneHome>;
@@ -181,10 +181,10 @@ function Offered({
   onDropIn: (device: App.Device, name: string) => void;
 }) {
   const text = useText();
-  const calls = useCalls();
-  // The page renders again whenever the person's Drop In changes, a refusal included (`useCall`).
-  const wait = calls.waitOn(device.id);
-  const waiting = useWaiting(wait);
+  // The call's store holds it among the session's waits, after a start that the call screen
+  // showed refused.
+  const wait = useWait(device.id, 'startDropIn');
+  const waiting = wait !== undefined;
   const offer = offerOf(device);
   return (
     <View style={styles.item}>
@@ -201,7 +201,7 @@ function Offered({
           {text(`dropins.offer.${offer}`)}
         </Text>
       )}
-      {offer === 'ready' && waiting && wait !== undefined && <WaitNotice wait={wait} />}
+      {offer === 'ready' && wait !== undefined && <WaitNotice wait={wait} />}
     </View>
   );
 }

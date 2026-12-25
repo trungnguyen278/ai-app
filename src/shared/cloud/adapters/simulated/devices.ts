@@ -351,6 +351,7 @@ export function connect(
   }
   device.connected = true;
   device.session = session;
+  device.sessionLink = hello.link;
   device.noticed = new Set();
   notice(context.state, device);
   return 'hello';

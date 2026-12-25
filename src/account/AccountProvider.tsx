@@ -12,6 +12,7 @@ import {
   cloudTransport,
   SIMULATED,
   SignInClient,
+  Waits,
   type Transport,
 } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
@@ -27,6 +28,7 @@ interface Account {
   session: Session;
   signIn: SignInClient;
   cloud: CloudClient;
+  waits: Waits;
 }
 
 const AccountContext = createContext<Account | null>(null);
@@ -49,6 +51,7 @@ export function AccountProvider({ children, transport, secrets }: AccountProvide
     const signIn = new SignInClient(link, settings.cloud);
     // The simulated cloud forgets its sessions when the app stops, and so does the app.
     const simulated = settings.cloud.address === SIMULATED;
+    const waits = new Waits();
     const session = new Session(
       signIn,
       secrets ?? (simulated ? new MemorySecrets() : secureStore),
@@ -56,11 +59,14 @@ export function AccountProvider({ children, transport, secrets }: AccountProvide
       {
         storeAs: refreshTokenName(settings.cloud.address),
         label: sessionLabel(Device.modelName),
-        // What the cloud gave for the person goes with their session.
-        onEnd: () => queries.clear(),
+        // What the cloud gave for the person goes with their session: its waits too.
+        onEnd: () => {
+          queries.clear();
+          waits.clear();
+        },
       },
     );
-    return { session, signIn, cloud: new CloudClient(link, settings.cloud, session) };
+    return { session, signIn, cloud: new CloudClient(link, settings.cloud, session), waits };
   });
   useEffect(() => {
     void account.session.restore();
@@ -86,6 +92,14 @@ export function useSession(): { state: SessionState; session: Session; signIn: S
 /** The app API, as the person signed in. */
 export function useCloud(): CloudClient {
   return useAccount().cloud;
+}
+
+/**
+ * The waits that the cloud asked for in this session, after requests that it relays to a device
+ * refused past a rate: they outlive the page that met them, and end with the session.
+ */
+export function useWaits(): Waits {
+  return useAccount().waits;
 }
 
 /** The person signed in: their account, from the cloud's cache. */

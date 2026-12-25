@@ -3,6 +3,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Slot } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { useEffect } from 'react';
 
 import {
   AccountButton,
@@ -10,8 +11,9 @@ import {
   MemorySecrets,
   SignInScreen,
   useSession,
+  useWaits,
 } from '@/src/account';
-import { SimulatedCloud, Unreachable, type Transport } from '@/src/shared/cloud';
+import { SimulatedCloud, Unreachable, type Transport, type Waits } from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Catalog, CatalogProvider, CATALOGS } from '@/src/shared/catalog';
 import { DesignProvider, Text } from '@/src/shared/design';
@@ -35,6 +37,13 @@ const unreachable: Transport = {
 
 async function status(text: string) {
   expect(await screen.findByText(text)).toBeOnTheScreen();
+}
+
+/** The session's waits, which it hands to `seen`. */
+function Waiting({ seen }: { seen: (waits: Waits) => void }) {
+  const waits = useWaits();
+  useEffect(() => seen(waits), [seen, waits]);
+  return null;
 }
 
 describe('signing in', () => {
@@ -164,6 +173,25 @@ describe('the account', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     await status('signedOut');
     expect(secrets.kept.size).toBe(0);
+  });
+
+  test('signing out ends the waits that the cloud asked of the person', async () => {
+    const { cloud, secrets } = await signedIn('Linh');
+    const seen = jest.fn<void, [Waits]>();
+    await renderScreen(
+      <Account transport={cloud} secrets={secrets}>
+        <AccountScreen />
+        <Waiting seen={seen} />
+        <Status />
+      </Account>,
+    );
+    expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    const waits = seen.mock.calls[0][0];
+    waits.hold('robot', 'openSetup', { seconds: 60, until: Date.now() + 60_000 });
+    expect(waits.on('robot', 'openSetup')).toBeDefined();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await status('signedOut');
+    expect(waits.on('robot', 'openSetup')).toBeUndefined();
   });
 
   test('says when it could not be read, and reads it again', async () => {

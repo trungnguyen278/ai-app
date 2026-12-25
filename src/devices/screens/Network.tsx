@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { useWaits } from '@/src/account';
 import { useText } from '@/src/shared/catalog';
-import { asksToWait, failureMessage, Refused, relayWait, type RelayWait } from '@/src/shared/cloud';
+import { asksToWait, failureMessage, Refused, relayWait } from '@/src/shared/cloud';
 import { Button, haptic, Notice, SPACE, Text } from '@/src/shared/design';
 import type { App } from '@/src/shared/protocols';
 import { useOffline } from '@/src/shared/queries';
 
 import { late, unknownOutcome, type Outcome } from '../domain/later';
 import { useOpenSetup } from '../services/devices';
-import { useWaiting, WaitNotice } from './wait';
+import { useWait, WaitNotice } from './wait';
 
 type Translate = ReturnType<typeof useText>;
 
@@ -31,8 +31,8 @@ type Translate = ReturnType<typeof useText>;
  *   it is back, the request may be tried again, as a request that failed offers to retry it
  *   (Material Components for Android, Snackbar, read 2026-12-25).
  *
- * A request refused past a rate says when to ask again, and is offered again only then (the app
- * API 1.22, How often a device is asked).
+ * A request refused past a rate says when to ask again, and is offered again only then, even on
+ * the page opened again meanwhile (the app API 1.22, How often a device is asked).
  */
 export function Network({
   home,
@@ -49,8 +49,9 @@ export function Network({
   const text = useText();
   const offline = useOffline();
   const request = useOpenSetup(home.id, device.id);
-  const [wait, setWait] = useState<RelayWait>();
-  const waiting = useWaiting(wait);
+  const waits = useWaits();
+  const wait = useWait(device.id, 'openSetup');
+  const waiting = wait !== undefined;
   const { setup } = device;
   // A refusal that took set-up away, such as a device that no longer opens it on request, still
   // says so.
@@ -69,7 +70,7 @@ export function Network({
       onError: (error) => {
         haptic('error');
         const refused = relayWait(error, Date.now());
-        if (refused !== undefined) setWait(refused);
+        if (refused !== undefined) waits.hold(device.id, 'openSetup', refused);
         if (unknownOutcome(error)) onLater?.({ kind: 'unanswered' });
       },
     });
@@ -112,7 +113,7 @@ export function Network({
           />
         </>
       )}
-      {waiting && wait !== undefined && <WaitNotice wait={wait} />}
+      {wait !== undefined && <WaitNotice wait={wait} />}
       {request.isError && !unreached && !asksToWait(request.error) && (
         <Notice role="alert" ink="danger">
           {refusal(text, request.error, name)}

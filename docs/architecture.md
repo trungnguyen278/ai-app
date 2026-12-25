@@ -38,9 +38,9 @@ The app is how an owner reaches their devices and their home. It sets a device u
 | Module | Owns |
 |---|---|
 | `setup` | Finding a device in set-up, its code (from a QR code or typed), the SPAKE2+ session, the Wi-Fi network and first settings, and relaying the registration; set-up again on a device of the home, chosen on its page (set-up 2.5) |
-| `account` | Signing in to ai-cloud, the session, the owner's profile |
+| `account` | Signing in to ai-cloud, the session, the owner's profile; the session's waits after requests refused past a rate (`useWaits`), which end with it |
 | `homes` | Homes, their members and profiles, invitations ([ai-platform ADR-0005](https://github.com/trungnguyen278/ai-platform/blob/main/docs/decisions/0005-homes.md)) |
-| `devices` | A home's devices: their kind, model, state, health and updates, their Drop In setting ([ADR-0010](decisions/0010-drop-in-setting-and-the-phone-lock.md)), a hold of the cloud's on a device, which a person of the home confirms, and what each declares; and, for `dropins` too, the wait after a request that the cloud relays to a device, refused past a rate (`useWaiting`, `WaitNotice`) |
+| `devices` | A home's devices: their kind, model, state, health and updates, their Drop In setting ([ADR-0010](decisions/0010-drop-in-setting-and-the-phone-lock.md)), a hold of the cloud's on a device, which a person of the home confirms, and what each declares; and, for `dropins` too, the wait after a request that the cloud relays to a device, refused past a rate, read from the session's waits as a page opens (`useWait`, `WaitNotice`) |
 | `dropins` | Dropping in on a device: where one starts, the microphone, the call and its end, through the media port (LiveKit's rooms, the simulated cloud's, or none), and the home's records, on a page of their own, which the owner deletes one at a time or all those that have ended at once ([ADR-0012](decisions/0012-dropping-in-from-the-app.md)) |
 | `settings` | A device's settings: through the cloud, or near the device for those the cloud cannot change |
 | `control` | Driving a device's capabilities, within their safety classes |

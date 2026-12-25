@@ -2,6 +2,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 
+import { useWaits } from '@/src/account';
 import { devicesOf } from '@/src/devices';
 
 import { dropInsOf } from '../domain/keys';
@@ -20,13 +21,15 @@ const CallContext = createContext<Held | null>(null);
  * that its cloud's rooms need (`mediaFor`), and a test its own. A Drop In's start and end change
  * the home's records, which are read again then; and a start that the cloud refused has the home's
  * devices read once, as after a refusal of any request relayed to a device, since another person
- * or another phone may have changed what the page shows of it (the app API 1.22).
+ * or another phone may have changed what the page shows of it (the app API 1.22). The wait after
+ * a start refused past a rate goes among the session's (`useWaits`), which the Drop In page reads.
  */
 export function CallProvider({ media, children }: { media: Media; children: ReactNode }) {
   const queries = useQueryClient();
+  const waits = useWaits();
   const [held] = useState<Held>(() => ({
     media,
-    calls: new Calls(media, {
+    calls: new Calls(media, waits, {
       recorded: ({ homeId }) => void queries.invalidateQueries({ queryKey: dropInsOf(homeId) }),
       refused: ({ homeId }) => void queries.invalidateQueries({ queryKey: devicesOf(homeId) }),
     }),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A Drop In from the app, from its start to its end (the app API 1.17, Dropping in): one at a
 // time, held above the screens, so that one ends in the cloud even once its screen has gone.
-import { relayWait, type CloudClient, type RelayWait } from '@/src/shared/cloud';
+import { relayWait, type CloudClient, type Waits } from '@/src/shared/cloud';
 import type { App } from '@/src/shared/protocols';
 
 import type { Media, Room } from '../ports/media';
@@ -56,11 +56,12 @@ export class Calls {
   private run: Run | undefined;
   private current: Call | null = null;
   private readonly watchers = new Set<() => void>();
-  /** The waits after starts refused past a rate, by device (`waitOn`). */
-  private readonly waits = new Map<string, RelayWait>();
 
+  /** `waits` keeps the wait after a start refused past a rate, by device, for the session (the
+   *  app API 1.22, How often a device is asked). */
   constructor(
     private readonly media: Media,
+    private readonly waits: Waits,
     private readonly events: CallEvents,
   ) {}
 
@@ -82,15 +83,6 @@ export class Calls {
   }
 
   /**
-   * The wait after the latest start on `deviceId` that the cloud refused past a rate, until which
-   * a Drop In on it is not offered again, whether or not it has passed (the app API 1.22, How
-   * often a device is asked); undefined if none was.
-   */
-  waitOn(deviceId: string): RelayWait | undefined {
-    return this.waits.get(deviceId);
-  }
-
-  /**
    * Drop in on `callee`, once the microphone is the app's. A start that the cloud refuses, or
    * answers without the room, ends at once. A person who hangs up while it starts ends it as soon
    * as the cloud answers, since the cloud names the Drop In only then.
@@ -105,7 +97,7 @@ export class Calls {
       dropIn = await cloud.startDropIn(callee.homeId, callee.deviceId);
     } catch (error) {
       const wait = relayWait(error, Date.now());
-      if (wait !== undefined) this.waits.set(callee.deviceId, wait);
+      if (wait !== undefined) this.waits.hold(callee.deviceId, 'startDropIn', wait);
       this.finish(run, { kind: 'refused', error });
       this.events.refused(callee);
       return;

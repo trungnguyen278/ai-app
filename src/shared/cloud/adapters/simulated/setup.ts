@@ -14,11 +14,13 @@ const SETUP_SINCE = [3, 16] as const;
 
 /** The device's `setup` as the app reads it, from a device that opens set-up on request, whether
  *  it is connected or not (the app API 1.19, Reading a home's devices: `setup`): one whose latest
- *  hello speaks the cloud link 3.16 or later, and carries `setup`, which only such a device
- *  sends. */
+ *  session is of the cloud link 3.16 or later, and whose latest hello carries `setup`, which only
+ *  such a device sends (the app API 1.23). */
 export function setupAnswer(device: Device): App.DeviceSetup | undefined {
   const { setup } = device;
-  return setup !== undefined && speaksSince(device.link, SETUP_SINCE) ? { open: setup } : undefined;
+  return setup !== undefined && speaksSince(device.sessionLink, SETUP_SINCE)
+    ? { open: setup }
+    : undefined;
 }
 
 /** Whether `device` opens set-up on request. */

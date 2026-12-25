@@ -6,7 +6,14 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Alert, AppState, Linking, type AlertButton } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  AppState,
+  Linking,
+  Platform,
+  type AlertButton,
+} from 'react-native';
 
 import {
   CallProvider,
@@ -750,6 +757,58 @@ describe('a start refused past a rate (the app API 1.22)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
     await fireEvent.press(screen.getByRole('button', DROP_IN_ON_BI));
     await waitFor(() => expect(bi.session.starts).toHaveLength(1));
+  });
+
+  test('the page opened again says what is left of the wait, and once it has passed, nothing, not even to VoiceOver for a moment', async () => {
+    const bi = await withBi();
+    const transport: Transport = {
+      send: async (request) =>
+        request.method === 'POST' && request.target.endsWith('/drop-ins')
+          ? problem(429, 'too many requests', { 'retry-after': '6' }).response
+          : bi.cloud.send(request),
+    };
+    const media = new SimulatedMedia(bi.cloud);
+    // The call screen, over the page, goes once left, and the page with it.
+    const tree = (page: boolean, call = false) => (
+      <Shown bi={bi} who="linh" media={media} transport={transport}>
+        {page && <DropInScreen homeId={bi.home.id} />}
+        {call && <CallScreen homeId={bi.home.id} />}
+      </Shown>
+    );
+    await renderScreen(tree(true, true));
+    await screen.findByRole('header', { name: 'Devices' });
+    const says = (seconds: number) =>
+      `Too many requests in a short time. Try again in ${seconds} seconds.`;
+    const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+    const announced = () =>
+      announce.mock.calls.map(([text]) => text).filter((text) => /^Too many/.test(text));
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(await screen.findByRole('button', DROP_IN_ON_BI));
+      expect(await screen.findAllByRole('alert', { name: says(6) })).toHaveLength(2);
+      await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+      await screen.rerender(tree(false));
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      announce.mockClear();
+      await screen.rerender(tree(true));
+      expect(await screen.findByRole('alert', { name: says(4) })).toBeOnTheScreen();
+      expect(screen.getByRole('button', DROP_IN_ON_BI)).toBeDisabled();
+      expect(announced()).toEqual([says(4)]);
+      await screen.rerender(tree(false));
+      await act(async () => {
+        jest.advanceTimersByTime(4_100);
+      });
+      announce.mockClear();
+      await screen.rerender(tree(true));
+      expect(await screen.findByRole('button', DROP_IN_ON_BI)).toBeEnabled();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(announced()).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

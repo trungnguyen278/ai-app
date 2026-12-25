@@ -49,6 +49,8 @@ export type {
 export { cloudTransport } from './connect';
 export { asksToWait, failureMessage, relayWait, waitMessage } from './failures';
 export type { RelayWait } from './failures';
+export { secondsLeft, Waits } from './waits';
+export type { Relayed } from './waits';
 export { everyPage } from './paging';
 export type { Page } from './paging';
 export {

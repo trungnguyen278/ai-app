@@ -127,7 +127,16 @@ export function offers(device: App.Device): Offers {
 /**
  * Whether the device installs an update that the cloud requires whatever its automatic updates:
  * a device of the cloud link 3.9 or later that updates itself, which the cloud marks with the
- * requests that it takes, `actions` (the app API 1.11, Reading a home's devices).
+ * requests that it takes, `actions` (the app API 1.11, Reading a home's devices). Since 1.23, the
+ * cloud gives them by the version of the device's latest session, or, while the device is
+ * `required`, and so has no session, by its latest `hello`, which the cloud refused and keeps
+ * (ai-platform ADR-0035). The app reads it twice:
+ * - for how a required update installs (`requiredInstall`), which counts only while the device
+ *   is `required`, when `actions` follows that `hello`, and says what the device runs;
+ * - for the words of the automatic switch, whatever `required` (`Updates`): a device of 3.9 or
+ *   later in a session that a cloud of before began at an older version has no `actions` until
+ *   its next one, and the words then leave out that an update that it needs installs either way,
+ *   which says nothing untrue.
  */
 export function installsRequired(update: App.UpdateState): boolean {
   return (update.actions ?? []).length > 0;
@@ -137,8 +146,9 @@ export function installsRequired(update: App.UpdateState): boolean {
 export type RequiredInstall = 'itself' | 'asked' | 'elsewhere';
 
 /**
- * How the device installs an update that the cloud requires (the cloud link 3.9, Update required):
- * by itself if it is of the cloud link 3.9 or later, or of 3.8 with its automatic updates on;
+ * How the device installs an update that the cloud requires (the cloud link 3.9, Update required),
+ * by its update fields and `actions`, which follow the hello that the cloud refused (the app API
+ * 1.23): by itself if it is of the cloud link 3.9 or later, or of 3.8 with its automatic updates on;
  * once someone asks on the device, if they are off; and some other way, as its maker explains,
  * if it does not update itself.
  */
