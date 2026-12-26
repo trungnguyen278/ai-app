@@ -41,17 +41,19 @@ export function SimulatedDevicesScreen() {
   );
 }
 
-/** What one device's screen shows: its code while set-up is open, and whether it is bound, or held
- * by its home, which it says once set-up is over (ai-robot ADR-0037, decision 7). */
+/** What one device's screen shows: its code while set-up is open, and whether it is bound,
+ * connects, or is held by its home, which it says once set-up is over (ai-robot ADR-0037,
+ * decision 7). */
 function DeviceFace({ device, number }: { device: SimulatedDevice; number: number }) {
   const text = useText();
   const { color } = useTheme();
-  // What its screen shows changes with each code drawn, as set-up opens and closes, and as its
-  // home holds it.
+  // What its screen shows changes with each code drawn, as set-up opens and closes, as it says
+  // that it connects, and as its home holds it.
   useSyncExternalStore(
     (watcher) => device.subscribe(watcher),
     () =>
-      `${device.open}:${device.advertising}:${device.bound}:${device.held}:${device.secret.code}`,
+      `${device.open}:${device.advertising}:${device.bound}:${device.connecting}:${device.held}:` +
+      device.secret.code,
   );
   // Its updates, while it is bound and updates itself, change as its installs go.
   const { updater } = device;
@@ -70,9 +72,11 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
       : 'session'
     : device.bound
       ? 'bound'
-      : device.held
-        ? 'held'
-        : 'closed';
+      : device.connecting
+        ? 'connecting'
+        : device.held
+          ? 'held'
+          : 'closed';
   return (
     <View style={[styles.device, { borderColor: color.outline, backgroundColor: color.fill }]}>
       <Text variant="heading">{text('setup.simulated.device', { number })}</Text>

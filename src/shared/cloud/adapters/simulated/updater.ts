@@ -66,6 +66,28 @@ export interface SimulatedUpdaterOptions {
   /** Its set-up, if it opens set-up on request: its hello carries it, and the cloud's
    *  `setup.open` reaches it. */
   setup?: DeviceSetUp;
+  /** What the device keeps whatever its server says, which its updates read and change: one of
+   *  its own by default. */
+  state?: DeviceState;
+}
+
+/**
+ * What a device keeps whatever its server says, from one of its sessions' updates to the next: its
+ * owner's switch for its `privacy` class, which the owner sets at the device alone (SEC-9), and
+ * whether it is busy, on its charger and muted. A hold or a removal leaves them as they are, as
+ * the robot keeps its settings while its binding changes (ai-robot `modules/cloud.py`, `_bind`,
+ * which takes only its Drop In setting with the registration).
+ */
+export interface DeviceState {
+  privacy: boolean;
+  busy: boolean;
+  charging: boolean;
+  muted: boolean;
+}
+
+/** A device's state as it starts: its `privacy` class allowed, idle, on its charger, unmuted. */
+export function deviceState(): DeviceState {
+  return { privacy: true, busy: false, charging: true, muted: false };
 }
 
 /** A device's set-up, as its session on the cloud link carries it (3.16, Opening set-up):
@@ -143,23 +165,19 @@ export class SimulatedUpdater implements DeviceSession {
   /** The version whose install its owner cancelled: its own installs take only one above it. */
   private cancelled: string | undefined;
 
+  private readonly state: DeviceState;
+
+  /** Its owner's choices, which go with the registration that bound it (the cloud link, Update
+   *  requests). */
   channel = CHANNELS[0];
   automatic = true;
   available: string | undefined;
   install: InstallReport | undefined;
-  /** Whether it is busy, as in a conversation: an install waits until it is idle. */
-  busy = false;
-  /** Whether it is on its charger: an install waits until it is. */
-  charging = true;
   /** The error that its next install fails with, at its install step, if any. */
   failNext: string | undefined;
-  /** Its Drop In setting, off until a person of the home turns it on in the app (the cloud
-   *  link 3.15). */
+  /** Its Drop In setting, off until a person of the home turns it on in the app, which goes with
+   *  the registration too (the cloud link 3.15, Drop In: Its setting). */
   dropIn = false;
-  /** Whether its owner allows its `privacy` class, which a Drop In needs too. */
-  privacy = true;
-  /** Whether its microphone is muted: it refuses a Drop In then, and muting ends one. */
-  muted = false;
   /** The Drop In under way on it, with the name of the person who listens, which its sign
    *  shows. */
   dropInFrom: { conversation: string; name: string } | undefined;
@@ -168,6 +186,7 @@ export class SimulatedUpdater implements DeviceSession {
     this.cloud = options.cloud;
     this.key = options.key;
     this.registration = options.registration;
+    this.state = options.state ?? deviceState();
     this.device = { ...options.device };
     this.step = options.step;
     this.schedule = options.schedule ?? afterSeconds;
@@ -182,6 +201,26 @@ export class SimulatedUpdater implements DeviceSession {
   /** The software that it runs. */
   get software(): string {
     return this.device.software;
+  }
+
+  /** Whether it is busy, as in a conversation: an install waits until it is idle. */
+  get busy(): boolean {
+    return this.state.busy;
+  }
+
+  /** Whether it is on its charger: an install waits until it is. */
+  get charging(): boolean {
+    return this.state.charging;
+  }
+
+  /** Whether its owner allows its `privacy` class, which a Drop In needs too. */
+  get privacy(): boolean {
+    return this.state.privacy;
+  }
+
+  /** Whether its microphone is muted: it refuses a Drop In then, and muting ends one. */
+  get muted(): boolean {
+    return this.state.muted;
   }
 
   /** Whether the cloud refused its software. */
@@ -202,7 +241,9 @@ export class SimulatedUpdater implements DeviceSession {
     };
   }
 
-  /** It connects, and says hello: the cloud's answer. */
+  /** It connects, and says hello: the cloud's answer. A device bound connects again so, keeping
+   *  its owner's choices, its Drop In setting and its installs, as the robot's modules keep them
+   *  while its link opens one session after another. */
   connect(): HelloAnswer {
     return this.hello();
   }
@@ -224,13 +265,13 @@ export class SimulatedUpdater implements DeviceSession {
 
   /** It is busy, or idle again: an install that waits for it starts once it is idle. */
   setBusy(busy: boolean): void {
-    this.busy = busy;
+    this.state.busy = busy;
     this.holdsChanged();
   }
 
   /** It leaves its charger, or goes back to it. */
   setCharging(charging: boolean): void {
-    this.charging = charging;
+    this.state.charging = charging;
     this.holdsChanged();
   }
 
@@ -246,7 +287,7 @@ export class SimulatedUpdater implements DeviceSession {
   /** Its owner allows its `privacy` class, or no longer, which ends a Drop In under way: it tells
    *  the cloud in its session. */
   setPrivacy(allowed: boolean): void {
-    this.privacy = allowed;
+    this.state.privacy = allowed;
     if (!allowed) this.endDropIn(NOT_ALLOWED);
     if (this.link === 'open') this.cloud.reportAllowedClasses(this.key, this.classes());
     this.changed();
@@ -254,7 +295,7 @@ export class SimulatedUpdater implements DeviceSession {
 
   /** Someone at the device mutes its microphone, which ends a Drop In under way, or unmutes it. */
   setMuted(muted: boolean): void {
-    this.muted = muted;
+    this.state.muted = muted;
     if (muted) this.endDropIn(MUTED);
     this.changed();
   }

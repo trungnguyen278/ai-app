@@ -377,6 +377,7 @@
   "setup.simulated.state.bound": "Đã ở trong một nhà",
   "setup.simulated.state.closed": "Đã đóng cài đặt",
   "setup.simulated.state.held": "Đang chờ nhà của nó xác nhận",
+  "setup.simulated.state.connecting": "Đang kết nối",
   "setup.simulated.qr": "Mã QR cài đặt, bên cạnh {$discriminator}",
   "setup.simulated.discriminator": "Bên cạnh mã: {$discriminator}",
   "setup.simulated.open": "Mở cài đặt",

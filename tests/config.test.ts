@@ -200,7 +200,8 @@ describe("a device's page follows a confirmation longer than a simulated device 
   function following(confirm: number, longest: number) {
     writeFileSync(
       join(directory, 'local.toml'),
-      `[devices]\nfollow_after_confirm = ${confirm}\n[setup.simulated]\nreconnect_max = ${longest}\n`,
+      `[devices]\nfollow_after_confirm = ${confirm}\n` +
+        `[setup.simulated]\nreconnect_max = ${longest}\nbind_timeout = ${2 * longest}\n`,
     );
     return () => loadSettings('production', directory);
   }
@@ -214,6 +215,31 @@ describe("a device's page follows a confirmation longer than a simulated device 
 
   test('a page that follows a little longer is enough', () => {
     expect(following(30.001, 30)).not.toThrow();
+  });
+});
+
+describe('a simulated device says that it connects after set-up longer than it waits to ask again (ai-robot ADR-0037, decision 7)', () => {
+  const problem =
+    '/setup/simulated/bind_timeout must be more than /setup/simulated/reconnect_max, the ' +
+    'longest that a simulated device waits to ask again';
+
+  function connecting(timeout: number, longest: number) {
+    writeFileSync(
+      join(directory, 'local.toml'),
+      `[setup.simulated]\nreconnect_max = ${longest}\nbind_timeout = ${timeout}\n`,
+    );
+    return () => loadSettings('production', directory);
+  }
+
+  test.each([
+    ['as long', [10, 10]],
+    ['less long', [9.999, 10]],
+  ] as const)('a device that says so %s stops the build, named', (_, [timeout, longest]) => {
+    expect(connecting(timeout, longest)).toThrow(new Error(`configuration: ${problem}`));
+  });
+
+  test('one that says so a little longer is enough', () => {
+    expect(connecting(10.001, 10)).not.toThrow();
   });
 });
 

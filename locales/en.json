@@ -377,6 +377,7 @@
   "setup.simulated.state.bound": "In a home",
   "setup.simulated.state.closed": "Set-up closed",
   "setup.simulated.state.held": "Waiting for its home to confirm it",
+  "setup.simulated.state.connecting": "Connecting",
   "setup.simulated.qr": "Set-up QR code, beside {$discriminator}",
   "setup.simulated.discriminator": "Beside the code: {$discriminator}",
   "setup.simulated.open": "Open set-up",
