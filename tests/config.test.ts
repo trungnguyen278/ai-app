@@ -192,6 +192,31 @@ describe("a simulated device allows no more failed attempts than set-up's attemp
   });
 });
 
+describe("a device's page follows a confirmation longer than a simulated device held waits (the cloud link 3.17, Held for its home)", () => {
+  const problem =
+    '/devices/follow_after_confirm must be more than /setup/simulated/reconnect_max, the ' +
+    'longest that a simulated device held waits';
+
+  function following(confirm: number, longest: number) {
+    writeFileSync(
+      join(directory, 'local.toml'),
+      `[devices]\nfollow_after_confirm = ${confirm}\n[setup.simulated]\nreconnect_max = ${longest}\n`,
+    );
+    return () => loadSettings('production', directory);
+  }
+
+  test.each([
+    ['as long as it waits', [30, 30]],
+    ['less long', [29.999, 30]],
+  ] as const)('a page that follows %s stops the build, named', (_, [confirm, longest]) => {
+    expect(following(confirm, longest)).toThrow(new Error(`configuration: ${problem}`));
+  });
+
+  test('a page that follows a little longer is enough', () => {
+    expect(following(30.001, 30)).not.toThrow();
+  });
+});
+
 describe("the simulated cloud relays to a device no more than the app API's device_relay_rate: 30 at once, then 100 an hour, at most (1.22, Limits)", () => {
   // The limit's values are written here as the app API writes them, so that a wrong constant
   // fails: a rate takes `limit` at once, then `limit` each `period`.

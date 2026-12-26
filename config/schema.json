@@ -83,7 +83,14 @@
         "simulated": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["devices", "attempts", "update_step", "release_notes", "networks"],
+          "required": [
+            "devices",
+            "attempts",
+            "update_step",
+            "reconnect_max",
+            "release_notes",
+            "networks"
+          ],
           "properties": {
             "devices": { "type": "integer", "minimum": 0 },
             "attempts": {
@@ -91,6 +98,11 @@
               "$ref": "#/$defs/count"
             },
             "update_step": { "type": "number", "exclusiveMinimum": 0 },
+            "reconnect_max": {
+              "description": "Less than devices.follow_after_confirm: loadSettings checks it",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
             "release_notes": {
               "description": "As the app API's $defs/update_state, notes",
               "type": "string",
@@ -127,7 +139,11 @@
           "type": "number",
           "exclusiveMinimum": 0
         },
-        "follow_after_confirm": { "type": "number", "exclusiveMinimum": 0 }
+        "follow_after_confirm": {
+          "description": "More than setup.simulated.reconnect_max: loadSettings checks it",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
       }
     },
     "app": {

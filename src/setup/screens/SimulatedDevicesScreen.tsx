@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { useSyncExternalStore } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { useText } from '@/src/shared/catalog';
 import { runtimeSettings } from '@/src/shared/config';
@@ -16,9 +16,10 @@ import { useRadio } from './RadioProvider';
 const QR_SIDE = 160;
 
 /**
- * The simulated radio's devices, as their screens would show them: the code to scan or type, and
- * set-up to open again, as the owner would on the device. In the studio, which the development app
- * alone has (ADR-0003).
+ * The simulated radio's devices, as their screens would show them: the code to scan or type, set-up
+ * to open again, as the owner would on the device, and what it keeps to lose, so that its home
+ * holds it once someone outside the home sets it up (the cloud link 3.17, Held for its home). In
+ * the studio, which the development app alone has (ADR-0003).
  */
 export function SimulatedDevicesScreen() {
   const text = useText();
@@ -40,14 +41,17 @@ export function SimulatedDevicesScreen() {
   );
 }
 
-/** What one device's screen shows: its code while set-up is open, and whether it is bound. */
+/** What one device's screen shows: its code while set-up is open, and whether it is bound, or held
+ * by its home, which it says once set-up is over (ai-robot ADR-0037, decision 7). */
 function DeviceFace({ device, number }: { device: SimulatedDevice; number: number }) {
   const text = useText();
   const { color } = useTheme();
-  // What its screen shows changes with each code drawn, and as set-up opens and closes.
+  // What its screen shows changes with each code drawn, as set-up opens and closes, and as its
+  // home holds it.
   useSyncExternalStore(
     (watcher) => device.subscribe(watcher),
-    () => `${device.open}:${device.advertising}:${device.bound}:${device.secret.code}`,
+    () =>
+      `${device.open}:${device.advertising}:${device.bound}:${device.held}:${device.secret.code}`,
   );
   // Its updates, while it is bound and updates itself, change as its installs go.
   const { updater } = device;
@@ -60,13 +64,15 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
           `${updater.dropIn}:${updater.privacy}:${updater.muted}:${updater.dropInFrom?.conversation}`,
   );
   const { code, discriminator } = device.secret;
-  const state = !device.open
-    ? device.bound
-      ? 'bound'
-      : 'closed'
-    : device.advertising
+  const state = device.open
+    ? device.advertising
       ? 'open'
-      : 'session';
+      : 'session'
+    : device.bound
+      ? 'bound'
+      : device.held
+        ? 'held'
+        : 'closed';
   return (
     <View style={[styles.device, { borderColor: color.outline, backgroundColor: color.fill }]}>
       <Text variant="heading">{text('setup.simulated.device', { number })}</Text>
@@ -99,6 +105,26 @@ function DeviceFace({ device, number }: { device: SimulatedDevice; number: numbe
       )}
       {updater !== null && <Updates device={device} updater={updater} />}
       {updater !== null && <DropIn updater={updater} />}
+      <Text ink="textMuted">{text('setup.simulated.lose_data.detail')}</Text>
+      <Button
+        variant="danger"
+        label={text('setup.simulated.lose_data')}
+        onPress={() =>
+          // It cannot be undone: the phone's own dialog says what goes (the review's checklist).
+          Alert.alert(
+            text('setup.simulated.lose_data.title', { number }),
+            text('setup.simulated.lose_data.message'),
+            [
+              { text: text('setup.simulated.cancel'), style: 'cancel' },
+              {
+                text: text('setup.simulated.lose_data.confirm'),
+                style: 'destructive',
+                onPress: () => device.loseData(),
+              },
+            ],
+          )
+        }
+      />
     </View>
   );
 }

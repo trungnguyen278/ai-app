@@ -118,10 +118,11 @@ function pastDeadline() {
 function arriving() {
   const later: { cloud?: DeviceServer; arrive?: () => void; reach: () => DeviceServer } = {
     reach: () => ({
-      connectDevice: (key, hello, session) => {
-        later.arrive = () => later.cloud?.connectDevice(key, hello, session);
+      connectDevice: (key, hello, session, registration) => {
+        later.arrive = () => later.cloud?.connectDevice(key, hello, session, registration);
         return 'hello';
       },
+      disconnectDevice: (key) => later.cloud?.disconnectDevice(key),
       reportUpdate: (key, update) => later.cloud?.reportUpdate(key, update),
       reportDropIn: (key, dropIn) => later.cloud?.reportDropIn(key, dropIn),
       reportAllowedClasses: (key, classes) => later.cloud?.reportAllowedClasses(key, classes),

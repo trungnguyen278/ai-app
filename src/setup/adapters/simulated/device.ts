@@ -4,21 +4,25 @@
 // its code, its networks, its settings and its key, and set-up opened again on a device bound,
 // when the owner asks on it, and, since 2.3, when the cloud relays the request of someone in its
 // home; not by itself on a network lost, which the simulated networks never are. It closes set-up
-// after its failed attempts, as the robot does, within set-up 2.5's limit. It reads every
-// message of the app's as JSON that every side can hold, checks it against the schema, and
+// after its failed attempts, as the robot does, within set-up 2.5's limit. Since the cloud link
+// 3.17, each of its requests for a token names the registration that it signed last, so that its
+// home holds it once it has lost what it kept and someone outside the home has set it up (Held
+// for its home; ai-robot ADR-0037 and ADR-0038); the studio has it lose what it keeps. It reads
+// every message of the app's as JSON that every side can hold, checks it against the schema, and
 // answers as a device would, errors included. Each `connect` gives a link to it.
 import { p256 } from '@noble/curves/nist.js';
 
 import { base64url, checkedBase64url, cryptoRandom, type Random } from '@/src/shared/bytes';
 import {
+  afterSeconds,
   nextVersion,
   SIMULATED_LINK,
   SimulatedUpdater,
   type ChannelFile,
   type DeviceCloud,
   type DeviceSetUp,
-  type HelloAnswer,
   type PublicJwk,
+  type Schedule,
   type SetupAnswer,
   type SimulatedUpdaterOptions,
 } from '@/src/shared/cloud';
@@ -57,9 +61,10 @@ export interface SimulatedNetwork {
 }
 
 /** The server that a device reaches once set-up is over: the simulated cloud, which plays the
- * cloud link's side, serves the update channels' files, which the studio publishes, and allows
- * the lowest software that the studio sets. */
+ * cloud link's side, sees the device's session close, serves the update channels' files, which
+ * the studio publishes, and allows the lowest software that the studio sets. */
 export interface DeviceServer extends DeviceCloud {
+  disconnectDevice(key: PublicJwk): void;
   publishChannel(file: ChannelFile): void;
   setLowest(kind: string, model: string, software: string | undefined): void;
 }
@@ -111,6 +116,13 @@ export interface SimulatedDeviceOptions {
   /** The failed attempts with a code after which it closes set-up, counted in each opening, as
    *  the robot's `attempts` (When set-up is open): absent, it never closes set-up for them. */
   attempts?: number;
+  /** The cloud link's `reconnect_max`, in seconds: held by its home, it asks its server again
+   *  after a wait drawn between half of it and it (the cloud link 3.17, Held for its home).
+   *  Absent, it asks again only when set-up finishes. */
+  reconnect_max?: number;
+  /** Runs `act` in `seconds`, and gives what cancels it, for its waits to ask again:
+   *  `setTimeout` by default. */
+  schedule?: Schedule;
 }
 
 /** The device's message for people, with each error code it answers. */
@@ -209,6 +221,12 @@ function hiddenName(name: Uint8Array): boolean {
   return name.every((byte) => byte === 0) || (name.length === 1 && name[0] === 0x20);
 }
 
+/** A number from 0 up to 1, from four of `random`'s bytes. */
+function fraction(random: Random): number {
+  const bytes = random(4);
+  return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) / 2 ** 32;
+}
+
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
@@ -239,15 +257,27 @@ export class SimulatedDevice {
   private setUp: boolean;
   /** The failed attempts after which it closes set-up, if any, and those since it opened. */
   private readonly attempts: number | undefined;
+  private readonly reconnectMax: number | undefined;
+  private readonly schedule: Schedule;
+  /** What cancels its wait to ask its server again, while its home holds it. */
+  private cancelAsk: (() => void) | undefined;
+  /** The `jti` of the registration that it signed last, which each of its requests for a token
+   * names (the cloud link 3.17), until it loses what it keeps. */
+  private registration: string | null = null;
   private failures = 0;
   /** The session that has said hello, until it ends. */
   private running: DeviceSession | null = null;
   private readonly watchers = new Set<() => void>();
+  /** The time zone that it has before set-up. */
+  private readonly zone: string;
   /** The device's settings. */
   languages: string[];
   timeZone: string;
   /** Whether it is bound: the test or the simulated cloud says so. */
   bound: boolean;
+  /** Whether its home holds it, as the simulated cloud last answered: not bound then (the cloud
+   * link 3.17, Held for its home). */
+  held = false;
   /** Whether it reaches the Internet over its network: a test changes it. */
   internet: boolean | null;
   /** The server of its last registration. */
@@ -266,7 +296,8 @@ export class SimulatedDevice {
     };
     this.supported = options.languages ?? ['en', 'vi'];
     this.languages = [this.supported[0]];
-    this.timeZone = options.time_zone ?? 'UTC';
+    this.zone = options.time_zone ?? 'UTC';
+    this.timeZone = this.zone;
     this.knowsTimeZone = options.knowsTimeZone ?? knownToIntl;
     this.nearby = options.networks ?? [];
     if (options.joined !== undefined) {
@@ -287,6 +318,8 @@ export class SimulatedDevice {
     this.reach = options.reach ?? (() => undefined);
     this.updatesWith = options.updates;
     this.attempts = options.attempts;
+    this.reconnectMax = options.reconnect_max;
+    this.schedule = options.schedule ?? afterSeconds;
     this.setUp = !this.bound;
   }
 
@@ -488,25 +521,35 @@ export class SimulatedDevice {
   }
 
   /** Set-up is over. A device registered, or bound already, closes it; one registered then asks
-   * its server for a token, and is bound once the server accepts it. One that is neither offers
-   * set-up again (Requests and answers, `finish`). */
+   * its server for a token, and is bound once the server accepts it, or held, if its home holds
+   * it. One that is neither offers set-up again (Requests and answers, `finish`). */
   private finish(): void {
     this.finished = true;
     if (this.server === null && !this.bound) {
       return;
     }
     this.setUp = false;
-    const server = this.server === null ? undefined : this.reach(this.server);
-    if (server !== undefined && this.current !== null && this.hello(server) !== 'invalid_client') {
-      this.bound = true;
-    }
+    this.ask();
     this.changed();
   }
 
+  /** It asks its server for a token, naming its registration, and says hello, if its network
+   * reaches the server; held by its home, it tries again in its band if not (the cloud link,
+   * Tokens from the server; 3.17, Held for its home). */
+  private ask(): void {
+    const server = this.server === null ? undefined : this.reach(this.server);
+    if (server !== undefined && this.current !== null) this.hello(server);
+    else if (this.held) this.askLater();
+  }
+
   /** It connects to `server`, and says hello: with its updates, if it updates itself, and its
-   * set-up, which it opens on request (the cloud link 3.16, Opening set-up). */
-  private hello(server: DeviceServer): HelloAnswer {
+   * set-up, which it opens on request (the cloud link 3.16, Opening set-up). It follows the
+   * answer. */
+  private hello(server: DeviceServer): void {
+    // A session before this one ends, its updates with it: it says the software that it runs.
+    this.retire();
     const { kind, model, software } = this.identity;
+    const registration = this.registration ?? undefined;
     const isOpen = () => this.setUp;
     const setup: DeviceSetUp = {
       get open() {
@@ -516,28 +559,121 @@ export class SimulatedDevice {
     };
     if (this.updatesWith === undefined) {
       const hello = { kind, model, software, link: SIMULATED_LINK, setup: { open: this.setUp } };
-      return server.connectDevice(this.jwk(), hello, { openSetup: setup.openSetup });
+      const session = { openSetup: setup.openSetup };
+      const answer = server.connectDevice(this.jwk(), hello, session, registration);
+      if (answer === 'invalid_client') this.removed();
+      else if (answer === 'authorization_pending') this.hold();
+      else this.accepted();
+      return;
     }
-    this.updater?.stop();
     const updater = new SimulatedUpdater({
       ...this.updatesWith,
       cloud: server,
       key: this.jwk(),
+      registration,
       device: { kind, model, software },
-      onGone: () => this.gone(updater),
+      onGone: () => {
+        if (this.updater === updater) this.removed();
+      },
+      onHeld: () => {
+        if (this.updater === updater) this.hold();
+      },
       setup,
     });
     this.updater = updater;
     updater.subscribe(() => this.changed());
-    return updater.connect();
+    // A refusal reaches it through its updater, as one later in the session does.
+    const answer = updater.connect();
+    if (answer === 'hello' || answer === 'update_required') this.accepted();
   }
 
-  /** The cloud revoked it, or knows it no more: it offers set-up again (PROV-3). */
-  private gone(updater: SimulatedUpdater): void {
-    if (this.updater !== updater) return;
-    this.updater = null;
+  /** Its server accepts it: bound, and no longer held. Set-up open closes, unless a session runs,
+   * as on the robot once it is bound (ai-robot `modules/setup.py`, `_watch_binding`): a device
+   * bound already asks only as a session finishes. */
+  private accepted(): void {
+    this.bound = true;
+    this.held = false;
+    this.stopAsking();
+    if (this.running === null) this.closeSetUp();
+    this.changed();
+  }
+
+  /**
+   * Its home holds it (`authorization_pending`): not bound, it serves no one, and its updates and
+   * its Drop In setting go with its session, as its owner's choices do (ai-robot ADR-0037,
+   * decision 3). It asks again in its band. Set-up stays as it is: it learns of a hold in a
+   * session, at its registration, or since, in its band, and the robot closes only the set-up
+   * that it opened by itself before it learnt it, once no session runs (ADR-0038, decision 2).
+   */
+  private hold(): void {
+    this.retire();
+    this.held = true;
+    this.askLater();
+    this.changed();
+  }
+
+  /** The cloud revoked it, or knows it no more: not bound, nor held, and set-up opens by itself
+   * (PROV-3; ai-robot ADR-0037, decision 8). */
+  private removed(): void {
+    this.retire();
     this.bound = false;
+    this.held = false;
     this.openSetUp();
+    this.changed();
+  }
+
+  /** Its session's updates end: it keeps the software that it installed, which its own slots
+   * hold. */
+  private retire(): void {
+    const { updater } = this;
+    if (updater === null) return;
+    updater.stop();
+    this.identity.software = updater.software;
+    this.updater = null;
+  }
+
+  /** It asks again after a wait drawn between half of `reconnect_max` and `reconnect_max`, anew
+   * each time, as the robot's link does (ai-robot `adapters/websocket/cloud.py`, `_long_wait`;
+   * the cloud link 3.17, Held for its home). */
+  private askLater(): void {
+    this.stopAsking();
+    const longest = this.reconnectMax;
+    if (longest === undefined) return;
+    const wait = (longest / 2) * (1 + fraction(this.random));
+    this.cancelAsk = this.schedule(wait, () => this.ask());
+  }
+
+  private stopAsking(): void {
+    this.cancelAsk?.();
+    this.cancelAsk = undefined;
+  }
+
+  /**
+   * It loses what it keeps, as when its data partition is made again or its card is replaced: its
+   * Wi-Fi networks, its binding, with its server and its registration, and its settings. Its
+   * identifier, its key and its software stay (ai-platform ADR-0032, Context; ai-robot ADR-0025).
+   * It starts again: a session under way ends, its server sees its own close, and set-up opens by
+   * itself. Set up again from outside its home, it is held.
+   */
+  loseData(): void {
+    this.running?.close();
+    const server = this.server === null ? undefined : this.reach(this.server);
+    server?.disconnectDevice(this.jwk());
+    this.retire();
+    this.stopAsking();
+    this.server = null;
+    this.registration = null;
+    this.bound = false;
+    this.held = false;
+    this.saved.clear();
+    this.current = null;
+    this.languages = [this.supported[0]];
+    this.timeZone = this.zone;
+    this.finished = false;
+    // It starts again with set-up open, a new code and no failed attempts, as when it is new.
+    this.setUp = true;
+    this.failures = 0;
+    this.redraw();
   }
 
   /** The studio publishes a release above every one that the device's channel offers, and the
@@ -625,19 +761,27 @@ export class SimulatedDevice {
     if (!SECURE_SERVER.test(request.server) && !LOCAL_SERVER.test(request.server)) {
       return { error: 'server' };
     }
+    const jti = base64url(this.random(JTI_BYTES));
+    const registration = this.sign(request, jti);
+    // Kept with its server, so that each of its requests for a token names it, until it signs
+    // another or loses what it keeps. It asks at once, as the robot does, before the app relays
+    // the registration: held until then, it asks again in its band (the cloud link 3.17, Held
+    // for its home; ai-robot `modules/cloud.py`, `_register`).
     this.server = request.server;
-    return { type: 'registration', fields: { registration: this.sign(request) } };
+    this.registration = jti;
+    this.ask();
+    return { type: 'registration', fields: { registration } };
   }
 
   /** The registration (The registration): a JWT that the device's key signs with ES256. */
-  private sign(request: Setup.Register): string {
+  private sign(request: Setup.Register, jti: string): string {
     const header = { alg: 'ES256', jwk: this.jwk(), typ: REGISTRATION_TYPE };
     const claims = {
       iss: this.identity.id,
       sub: this.identity.id,
       aud: request.server,
       nonce: request.challenge,
-      jti: base64url(this.random(JTI_BYTES)),
+      jti,
     };
     const encoder = new TextEncoder();
     const signed = `${base64url(encoder.encode(JSON.stringify(header)))}.${base64url(encoder.encode(JSON.stringify(claims)))}`;
@@ -843,7 +987,8 @@ class DeviceSession {
     this.close();
   }
 
-  private close(): void {
+  /** The device ends the session, and its link: after a failure, or as it starts again. */
+  close(): void {
     this.ended();
     this.link.end();
   }

@@ -4,43 +4,13 @@
 // channel), with the simulated cloud: what it reports, how it installs, step by step, what it
 // answers to each request, and what it does when the cloud requires an update; and the Drop Ins
 // that it takes and ends (the cloud link 3.15, Drop In); and its set-up, which it reports, and
-// which the cloud asks it to open (the cloud link 3.16, Opening set-up).
+// which the cloud asks it to open (the cloud link 3.16, Opening set-up); and its home holding it
+// (the cloud link 3.17, Held for its home).
 import { nextVersion, SimulatedUpdater, type SetupAnswer } from '@/src/shared/cloud';
 
-import { type Body } from './simulated';
+import { Clock } from '../clock';
+import { SETTINGS, type Body } from './simulated';
 import { ID, stable, withRobot } from './updating';
-
-/** A clock of the tests' own: what the device schedules runs when the test says. */
-class Clock {
-  private now = 0;
-  private tasks: { at: number; act: () => void }[] = [];
-
-  readonly schedule = (seconds: number, act: () => void) => {
-    const task = { at: this.now + seconds, act };
-    this.tasks.push(task);
-    return () => {
-      this.tasks = this.tasks.filter((each) => each !== task);
-    };
-  };
-
-  /** Runs what is due within `seconds`, in order. */
-  pass(seconds: number): void {
-    const until = this.now + seconds;
-    for (;;) {
-      const due = this.tasks.filter((task) => task.at <= until);
-      if (due.length === 0) break;
-      const first = due.reduce((earliest, task) => (task.at < earliest.at ? task : earliest));
-      this.tasks = this.tasks.filter((task) => task !== first);
-      this.now = first.at;
-      first.act();
-    }
-    this.now = until;
-  }
-
-  get pending(): number {
-    return this.tasks.length;
-  }
-}
 
 const STEP = 2;
 
@@ -395,6 +365,40 @@ test('removed, it stops, and its timers with it', async () => {
   // Its next hello finds a cloud that no longer knows it.
   expect(sim.updater.connect()).toBe('invalid_client');
   expect(sim.gone()).toBe(2);
+});
+
+test('held by its home, it stops, and its timers with it, says so, and opens no session (the cloud link 3.17, Held for its home)', async () => {
+  const sim = await withRobot();
+  const clock = new Clock();
+  const told: string[] = [];
+  const updater = new SimulatedUpdater({
+    cloud: sim.cloud,
+    key: sim.robot.key,
+    registration: sim.robot.lastRegistration,
+    device: { kind: 'robot', model: 'concept-v0', software: '0.6.3' },
+    step: STEP,
+    schedule: clock.schedule,
+    onGone: () => told.push('gone'),
+    onHeld: () => told.push('held'),
+  });
+  sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+  // Its requests name the registration that binds it: it says hello, and installs the release.
+  expect(updater.connect()).toBe('hello');
+  clock.pass(0);
+  expect([updater.connected, clock.pending]).toEqual([true, 1]);
+  // Its home registers it again, from another set-up, which its next request does not name.
+  const issued = await sim.send('POST', `/app/v1/homes/${sim.home}/device-challenges`, {
+    token: sim.linh.access,
+  });
+  const again = await sim.send('POST', `/app/v1/homes/${sim.home}/devices`, {
+    token: sim.linh.access,
+    json: { registration: sim.robot.register(issued.body.challenge as string, SETTINGS.server) },
+    headers: { 'idempotency-key': `"${sim.newKey()}"` },
+  });
+  expect(again.status).toBe(200);
+  expect(updater.connect()).toBe('authorization_pending');
+  expect([told, updater.connected, clock.pending]).toEqual([['held'], false, 0]);
+  expect((await sim.read()).held).toBe(true);
 });
 
 test('the studio publishes the next minor version, a pre-release on a channel but stable', () => {

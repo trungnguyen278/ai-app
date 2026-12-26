@@ -64,6 +64,8 @@ export interface SimulatedSetupSettings {
   attempts: number;
   /** Seconds that each step of their installs takes. */
   update_step: number;
+  /** The cloud link's `reconnect_max` of theirs, in seconds: held, they ask again within it. */
+  reconnect_max: number;
   /** The release notes of the updates that the studio publishes. */
   release_notes: string;
   /** The networks they see. */

@@ -80,7 +80,7 @@ export interface Settings {
   session: { refresh_margin: number };
   queries: { retries: number; stale_time: number };
   offline_notice: { delay: number; back_online: number };
-  setup: { answer_timeout: number; simulated: { attempts: number } };
+  setup: { answer_timeout: number; simulated: { attempts: number; reconnect_max: number } };
   devices: { update_poll: number; follow_after_request: number; follow_after_confirm: number };
   cloud: {
     address: string;
@@ -229,6 +229,15 @@ export function loadSettings(
   if (settings.setup.simulated.attempts > SETUP_ATTEMPTS) {
     throw new Error(
       "configuration: /setup/simulated/attempts must be at most set-up's attempts (2.5, Limits)",
+    );
+  }
+  // A device held asks again within its reconnect_max (the cloud link 3.17, Held for its home):
+  // a device's page follows a confirmation longer than a simulated device waits, so that it sees
+  // the device come online (the app API 1.21, Confirming a held device).
+  if (settings.devices.follow_after_confirm <= settings.setup.simulated.reconnect_max) {
+    throw new Error(
+      'configuration: /devices/follow_after_confirm must be more than ' +
+        '/setup/simulated/reconnect_max, the longest that a simulated device held waits',
     );
   }
   // The app API's limit on the requests relayed to a device (Limits): a rate takes `limit` at
