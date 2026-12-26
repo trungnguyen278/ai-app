@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Signing in, the account, and the header's way to it, on the simulated cloud.
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Slot } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { useEffect } from 'react';
 
+import { developmentProvider } from '@/src/account/adapters/development';
 import {
   AccountButton,
   AccountScreen,
   MemorySecrets,
   SignInScreen,
+  useCloud,
   useSession,
   useWaits,
 } from '@/src/account';
-import { SimulatedCloud, Unreachable, type Transport, type Waits } from '@/src/shared/cloud';
+import {
+  SimulatedCloud,
+  Unavailable,
+  Unreachable,
+  type CloudClient,
+  type Transport,
+  type Waits,
+} from '@/src/shared/cloud';
 import { runtimeSettings } from '@/src/shared/config';
 import { Catalog, CatalogProvider, CATALOGS } from '@/src/shared/catalog';
 import { DesignProvider, Text } from '@/src/shared/design';
@@ -43,6 +52,18 @@ async function status(text: string) {
 function Waiting({ seen }: { seen: (waits: Waits) => void }) {
   const waits = useWaits();
   useEffect(() => seen(waits), [seen, waits]);
+  return null;
+}
+
+/** The cloud as the person's session speaks to it, and the session, handed to `seen`. */
+function Speaking({
+  seen,
+}: {
+  seen: (cloud: CloudClient, session: ReturnType<typeof useSession>) => void;
+}) {
+  const cloud = useCloud();
+  const session = useSession();
+  useEffect(() => seen(cloud, session), [seen, cloud, session]);
   return null;
 }
 
@@ -172,7 +193,46 @@ describe('the account', () => {
     expect(screen.getByText('linh@example.com')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     await status('signedOut');
-    expect(secrets.kept.size).toBe(0);
+    // Its refresh token, set apart for its revocation, goes once the cloud has ended it.
+    await waitFor(() => expect(secrets.kept.size).toBe(0));
+  });
+
+  test("signing out forgets the keys of the person's changes whose outcome is unknown", async () => {
+    const { cloud, secrets } = await signedIn('Linh');
+    let cannotServe = true;
+    const keys: (string | undefined)[] = [];
+    const transport: Transport = {
+      send: async (request) => {
+        if (request.method === 'POST' && request.target === '/app/v1/homes') {
+          keys.push(request.headers['idempotency-key']);
+          if (cannotServe) return { status: 503, headers: {}, body: new Uint8Array() };
+        }
+        return cloud.send(request);
+      },
+    };
+    const seen = jest.fn<void, [CloudClient, ReturnType<typeof useSession>]>();
+    await renderScreen(
+      <Account transport={transport} secrets={secrets}>
+        <AccountScreen />
+        <Speaking seen={seen} />
+        <Status />
+      </Account>,
+    );
+    expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    const [client, { session, signIn }] = seen.mock.calls[0];
+    const home = { name: 'Nhà Linh', time_zone: 'Asia/Ho_Chi_Minh', languages: ['vi'] };
+    expect(await client.createHome(home).catch((error) => error)).toBeInstanceOf(Unavailable);
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await status('signedOut');
+    cannotServe = false;
+    const person = developmentProvider(signIn, { displayName: 'Linh', email: 'linh@example.com' });
+    await act(async () => {
+      await session.signIn(person);
+    });
+    await status('signedIn');
+    await client.createHome(home);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   test('signing out ends the waits that the cloud asked of the person', async () => {

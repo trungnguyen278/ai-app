@@ -39,6 +39,13 @@ providers = ["development"]
 # Seconds before its access token expires when the session refreshes it, so that no request
 # leaves with a token about to expire.
 refresh_margin = 60
+# The backoff of a revocation sent again after a sign-out that no answer, a 429 or a 5xx
+# followed: the next goes after a random wait of up to revoke_first seconds, then up to twice as
+# long after each failed attempt in a row, but never more than revoke_max (the app API 1.24,
+# Signing out and Settings): 30 seconds, the first backoff of Android's WorkManager, and an hour,
+# so that a session ends within the hour once the cloud serves again.
+revoke_first = 30
+revoke_max = 3600
 
 [queries]
 # How many times a read is tried again when no answer came, or the cloud could not serve it,

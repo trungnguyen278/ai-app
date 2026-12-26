@@ -265,7 +265,7 @@ export class SimulatedDevice {
   private secretNow: SetupSecret;
   private readonly reach: (server: string) => DeviceServer | undefined;
   private readonly updatesWith: DeviceUpdates | undefined;
-  /** Its updates, once it is bound, if it updates itself. */
+  /** Its updates, from its first hello, if it updates itself, until it loses what it keeps. */
   updater: SimulatedUpdater | null = null;
   /** Whether set-up is open: from the start while the device is not bound, and when the owner
    * asks on it (When set-up is open). */
@@ -614,15 +614,16 @@ export class SimulatedDevice {
    * set-up, which it opens on request (the cloud link 3.16, Opening set-up). It follows the
    * answer. */
   private hello(server: DeviceServer): void {
+    const registration = this.registration ?? undefined;
     if (this.updater !== null) {
-      // Bound, it connects again with its updates as they are: its owner's choices, its Drop In
-      // setting and its installs, as the robot's modules keep them from one session to the next.
-      const answer = this.updater.connect();
+      // It connects again with its updates as they are: its installs, and its owner's choices and
+      // its Drop In setting while it is bound, as the robot's modules keep them from one session
+      // to the next, and across a hold or a removal.
+      const answer = this.updater.connect({ cloud: server, registration });
       if (answer === 'hello' || answer === 'update_required') this.accepted();
       return;
     }
     const { kind, model, software } = this.identity;
-    const registration = this.registration ?? undefined;
     const isOpen = () => this.setUp;
     const setup: DeviceSetUp = {
       get open() {
@@ -652,6 +653,9 @@ export class SimulatedDevice {
       onHeld: () => {
         if (this.updater === updater) this.hold();
       },
+      onRestart: () => {
+        if (this.updater === updater) this.ask();
+      },
       setup,
     });
     this.updater = updater;
@@ -674,17 +678,18 @@ export class SimulatedDevice {
   }
 
   /**
-   * Its home holds it (`authorization_pending`): not bound, it serves no one, and its updates and
-   * its Drop In setting go with its session, as its owner's choices do (ai-robot ADR-0037,
-   * decision 3); what it keeps whatever its server says stays. As it learns of the hold, set-up
-   * that it opened by itself, as it was not bound, closes, unless a session runs or someone has
-   * asked for set-up since (ai-robot `modules/setup.py`, `_watch_binding`, and ADR-0038, decision
-   * 2): the robot hears of a change of its binding alone, so a hold that a later request finds
-   * again closes nothing. It asks again in its band.
+   * Its home holds it (`authorization_pending`): not bound, it serves no one. As it learns of the
+   * hold, its updates forget its owner's choices and its Drop In setting, which go with the
+   * registration, and keep its installs (ai-robot ADR-0037, decision 3; `modules/updates.py`,
+   * `_forget`); what it keeps whatever its server says stays. Set-up that it opened by itself, as
+   * it was not bound, closes, unless a session runs or someone has asked for set-up since (ai-robot
+   * `modules/setup.py`, `_watch_binding`, and ADR-0038, decision 2). The robot's modules hear of
+   * a change of its binding alone (`modules/cloud.py`, `_follow_status`), so a hold that a later
+   * request finds again changes nothing of them. It asks again in its band.
    */
   private hold(): void {
     const learnt = !this.held;
-    this.retire();
+    if (learnt) this.updater?.forget();
     this.held = true;
     if (learnt && this.byItself && this.running === null) this.closeSetUp();
     this.askLater();
@@ -693,11 +698,12 @@ export class SimulatedDevice {
 
   /** The cloud revoked it, knows it no more, or knows it not yet: not bound, nor held. One that
    * was in a home, bound or held, opens set-up by itself (PROV-3; ai-robot ADR-0037, decision 8,
-   * and `modules/setup.py`, `_watch_binding`). It keeps its server and its registration, and asks
-   * again after its wait, as the robot's link goes on (ai-robot `modules/cloud.py`, `_bind`). */
+   * and `modules/setup.py`, `_watch_binding`); its updates forget its owner's choices then, as on
+   * a hold. It keeps its server and its registration, and asks again after its wait, as the
+   * robot's link goes on (ai-robot `modules/cloud.py`, `_bind`). */
   private removed(): void {
     const inHome = this.bound || this.held;
-    this.retire();
+    if (inHome) this.updater?.forget();
     this.bound = false;
     this.held = false;
     if (inHome && this.opened(true)) this.reportSetUp();
@@ -705,8 +711,8 @@ export class SimulatedDevice {
     this.changed();
   }
 
-  /** Its session's updates end: it keeps the software that it installed, which its own slots
-   * hold. */
+  /** Its updates end, as it loses what it keeps: it keeps the software that it installed, which
+   * its own slots hold. */
   private retire(): void {
     const { updater } = this;
     if (updater === null) return;
@@ -740,7 +746,9 @@ export class SimulatedDevice {
    * It starts again: a session under way ends, its server sees its own close, and set-up opens by
    * itself. Set up again from outside its home, it is held. Of what it keeps whatever its server
    * says, its settings go too, and it is idle as it starts again; it stays on its charger, or off
-   * it.
+   * it. Its `privacy` class is allowed again, as each of the studio's devices starts (ADR-0010,
+   * decision 7), where the robot starts with it forbidden (ai-robot `config/base.toml`,
+   * `allowed_classes`; `modules/cloud.py`, its class settings).
    */
   loseData(): void {
     this.running?.close();

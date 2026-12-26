@@ -58,11 +58,17 @@ export interface SimulatedUpdaterOptions {
   step: number;
   /** Runs `act` in `seconds`, and gives what cancels it: `setTimeout` by default. */
   schedule?: Schedule;
-  /** Its session ended for good: the cloud revoked it, or knows it no more. */
+  /** Its session ended for good: the cloud revoked it, or knows it no more. An install under way
+   *  goes on, as the robot's does. */
   onGone?: () => void;
   /** Its home holds it (`authorization_pending`), and it opened no session: it says hello no
-   *  more, and the device asks again when it chooses (the cloud link 3.17, Held for its home). */
+   *  more, and the device asks again when it chooses (the cloud link 3.17, Held for its home). An
+   *  install under way goes on. */
   onHeld?: () => void;
+  /** It restarted into the version that it installed, and connects again as it does at each
+   *  start: as the robot's link asks its server for a token, and says hello (ai-robot
+   *  `adapters/websocket/cloud.py`, `_turn`). It says hello itself by default. */
+  onRestart?: () => void;
   /** Its set-up, if it opens set-up on request: its hello carries it, and the cloud's
    *  `setup.open` reaches it. */
   setup?: DeviceSetUp;
@@ -116,6 +122,8 @@ const MUTED = 'muted';
 // The channels that they can follow, `stable` first, their default (the app API, Updating a
 // device: `channel`).
 const CHANNELS = ['stable', 'beta'];
+// Automatic updates start on, as on the robot (the app API, Updating a device: `automatic`).
+const AUTOMATIC = true;
 // An install's steps once started, with its progress, and the step at which a failure set
 // with `failNext` comes (the cloud link, `install`).
 const STEPS: readonly (readonly [string, number | undefined])[] = [
@@ -145,14 +153,15 @@ type Origin = 'owner' | 'self' | 'required';
 
 /** A simulated device's updates, as the device keeps and reports them. */
 export class SimulatedUpdater implements DeviceSession {
-  private readonly cloud: DeviceCloud;
+  private cloud: DeviceCloud;
   private readonly key: PublicJwk;
-  private readonly registration: string | undefined;
+  private registration: string | undefined;
   private readonly device: Description;
   private readonly step: number;
   private readonly schedule: Schedule;
   private readonly onGone: () => void;
   private readonly onHeld: () => void;
+  private readonly onRestart: () => void;
   private readonly setup: DeviceSetUp | undefined;
   private readonly watchers = new Set<() => void>();
   /** Its session: open, refused with `update_required`, ended for good, held by its home, or not
@@ -170,7 +179,7 @@ export class SimulatedUpdater implements DeviceSession {
   /** Its owner's choices, which go with the registration that bound it (the cloud link, Update
    *  requests). */
   channel = CHANNELS[0];
-  automatic = true;
+  automatic = AUTOMATIC;
   available: string | undefined;
   install: InstallReport | undefined;
   /** The error that its next install fails with, at its install step, if any. */
@@ -192,6 +201,7 @@ export class SimulatedUpdater implements DeviceSession {
     this.schedule = options.schedule ?? afterSeconds;
     this.onGone = options.onGone ?? (() => {});
     this.onHeld = options.onHeld ?? (() => {});
+    this.onRestart = options.onRestart ?? (() => this.hello());
     const { setup } = options;
     this.setup = setup;
     // A device that does not open set-up on request has no answer to `setup.open`.
@@ -241,11 +251,44 @@ export class SimulatedUpdater implements DeviceSession {
     };
   }
 
-  /** It connects, and says hello: the cloud's answer. A device bound connects again so, keeping
-   *  its owner's choices, its Drop In setting and its installs, as the robot's modules keep them
-   *  while its link opens one session after another. */
-  connect(): HelloAnswer {
+  /** It connects, and says hello: the cloud's answer. A device connects again so, keeping its
+   *  installs, and its owner's choices and its Drop In setting while it is bound, as the robot's
+   *  modules keep them while its link opens one session after another; `to`, its server and the
+   *  registration that its requests name, if set-up has given it others since. */
+  connect(to?: { cloud: DeviceCloud; registration: string | undefined }): HelloAnswer {
+    if (to !== undefined) {
+      this.cloud = to.cloud;
+      this.registration = to.registration;
+    }
     return this.hello();
+  }
+
+  /**
+   * It is no longer bound: its home holds it, or the cloud knows it no more. Its owner's choices go
+   * with their registration, and with them an install that they chose and that waits, as the
+   * robot's updates forget them (ai-robot `modules/updates.py`, `_forget`; the cloud link,
+   * Update requests), and its Drop In setting goes too (`modules/cloud.py`, `_bind`). An install
+   * under way, one that waits but that its owner did not choose, and the last that failed stay.
+   * Following its default channel again, it reads that channel's file; otherwise it chooses again
+   * from what it read last, as the robot's `_moved` and `_review` do.
+   */
+  forget(): void {
+    if (this.origin === 'owner' && this.install?.state === 'waiting') {
+      this.install = undefined;
+      this.origin = undefined;
+    }
+    this.automatic = AUTOMATIC;
+    this.cancelled = undefined;
+    this.dropIn = false;
+    if (this.channel !== CHANNELS[0]) {
+      this.channel = CHANNELS[0];
+      this.available = undefined;
+      this.schedule(0, () => this.reread());
+    } else {
+      this.consider();
+    }
+    this.publish();
+    this.tick(false);
   }
 
   /** Its owner asks on the device to install `available`: after a failure, a retry. */
@@ -358,7 +401,6 @@ export class SimulatedUpdater implements DeviceSession {
   bye(reason: string): void {
     this.link = reason === 'update_required' ? 'refused' : 'gone';
     if (this.link === 'gone') {
-      this.stop();
       this.onGone();
       return;
     }
@@ -401,10 +443,10 @@ export class SimulatedUpdater implements DeviceSession {
       this.registration,
     );
     this.link = LINKS[answer];
-    if (this.link === 'gone' || this.link === 'held') {
-      this.stop();
-      if (this.link === 'gone') this.onGone();
-      else this.onHeld();
+    if (this.link === 'gone') {
+      this.onGone();
+    } else if (this.link === 'held') {
+      this.onHeld();
     } else {
       // Refused, it looks for an update at once, and installs it by itself (Update required).
       if (this.link === 'refused') this.read();
@@ -597,12 +639,12 @@ export class SimulatedUpdater implements DeviceSession {
   }
 
   /** Its clock: each step, its install advances, and a device that the cloud refused says
-   *  hello again, as does one that has restarted. */
+   *  hello again; one that has restarted connects again. */
   private tick(act = true): void {
     if (act) {
       this.stopTicking = undefined;
       if (this.install !== undefined && started(this.install)) this.advance();
-      if (this.link === 'none') this.hello();
+      if (this.link === 'none') this.onRestart();
       else this.publish();
     }
     const busy = (this.install !== undefined && started(this.install)) || this.link === 'refused';

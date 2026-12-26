@@ -77,7 +77,7 @@ export interface Settings {
   };
   studio: { enabled: boolean };
   sign_in: { providers: string[] };
-  session: { refresh_margin: number };
+  session: { refresh_margin: number; revoke_first: number; revoke_max: number };
   queries: { retries: number; stale_time: number };
   offline_notice: { delay: number; back_online: number };
   setup: {

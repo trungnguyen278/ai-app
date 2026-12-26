@@ -6,6 +6,7 @@
   - 2026-12-10, for ai-app#53: the Context and the References name `readAnew`, and the References `useReadSinceOpened` too, in place of `useReadSince`; rewritten in place before the rule of 2026-12-24 (a865cb0).
   - 2026-12-11, for the review of ai-app#54: decision 1: what the strip says on the app's return to the front, and what counts as the background. Rewritten in place before the rule of 2026-12-24, with a note under it on its first text (c08b8cd).
   - 2026-12-23, for the review of ai-app#56 and #57: decision 1: back in front, the delay counts again from the return, and on Android a system dialog over the app is the background, in a second note under it (0d13483).
+  - 2026-12-26, for the app API 1.24: decision 6: a sign-out's revocation is the one request held for later: the phone is signed out at once, and sends it again by itself after no answer, a `429` or a `5xx`, with a capped backoff, and at its next start, since it changes nothing that a person may no longer want, and ends a session that must not outlive the sign-out. A change that the person sends again, after no answer, a busy `409` or a `5xx`, keeps the Idempotency-Key that it was first sent with, so that the keys also stop a change made twice when the person tries again, which the app does not do by itself; a change altered meanwhile is a new one.
 
 ## Context
 
