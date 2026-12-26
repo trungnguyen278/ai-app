@@ -59,14 +59,17 @@ export function AccountProvider({ children, transport, secrets }: AccountProvide
       {
         storeAs: refreshTokenName(settings.cloud.address),
         label: sessionLabel(Device.modelName),
-        // What the cloud gave for the person goes with their session: its waits too.
+        // What the cloud gave for the person goes with their session: its waits too, and the
+        // keys of their changes whose outcome is unknown.
         onEnd: () => {
           queries.clear();
           waits.clear();
+          cloud.forget();
         },
       },
     );
-    return { session, signIn, cloud: new CloudClient(link, settings.cloud, session), waits };
+    const cloud = new CloudClient(link, settings.cloud, session);
+    return { session, signIn, cloud, waits };
   });
   useEffect(() => {
     void account.session.restore();

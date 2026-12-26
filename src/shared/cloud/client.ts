@@ -6,7 +6,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { ProtocolError, type App, type AppDefinition } from '@/src/shared/protocols';
 
-import { ABOUT_BLANK, Refused, SignedOut } from './errors';
+import { ABOUT_BLANK, Refused, SignedOut, Unavailable } from './errors';
 import { exchange, type Answer, type Call } from './exchange';
 import {
   API,
@@ -180,6 +180,12 @@ export interface Credentials {
 
 /** The app API's endpoints for a person signed in: their account, sessions, homes and devices. */
 export class CloudClient {
+  /**
+   * The Idempotency-Key of each change whose outcome is unknown, by its method, path and body:
+   * the same change sent again, by the client or by the person, keeps it, and a change altered
+   * meanwhile is a new one, with a new key (the app API 1.24, Errors).
+   */
+  private readonly unknown = new Map<string, string>();
   private readonly newKey: () => string;
   private readonly sleep: (seconds: number) => Promise<void>;
   private readonly clock: () => number;
@@ -294,15 +300,15 @@ export class CloudClient {
 
   /** Create a home, whose owner is the person signed in. */
   async createHome(home: App.HomeCreate): Promise<App.Home> {
-    return this.body({
+    const answer = await this.change({
       operation: 'createHome',
       method: 'POST',
       path: `${API}/homes`,
       json: home,
-      key: this.newKey(),
       success: [201],
       answer: 'home',
     });
+    return answer.body;
   }
 
   async home(homeId: string): Promise<App.Home> {
@@ -358,15 +364,15 @@ export class CloudClient {
 
   /** Add a profile: a person who never signs in. */
   async addProfile(homeId: string, displayName: string): Promise<App.Member> {
-    return this.body({
+    const answer = await this.change({
       operation: 'addProfile',
       method: 'POST',
       path: `${API}/homes/${segment(homeId)}/members`,
       json: { display_name: displayName },
-      key: this.newKey(),
       success: [201],
       answer: 'member',
     });
+    return answer.body;
   }
 
   /** Change a person, if nobody changed them since `etag`: `etag_mismatch` otherwise. */
@@ -481,12 +487,11 @@ export class CloudClient {
   /** Relay the registration that a device signed at set-up; `added` is false when the device
    *  was in the home already, as one that lost what it kept. */
   async registerDevice(homeId: string, registration: App.DeviceRegistration): Promise<Registered> {
-    const { status, body } = await this.send({
+    const { status, body } = await this.change({
       operation: 'registerDevice',
       method: 'POST',
       path: `${API}/homes/${segment(homeId)}/devices`,
       json: registration,
-      key: this.newKey(),
       success: [200, 201],
       answer: 'device',
     });
@@ -589,15 +594,15 @@ export class CloudClient {
    */
   async startDropIn(homeId: string, deviceId: string): Promise<App.DropIn> {
     const json: App.DropInStartRequest = { device_id: deviceId };
-    return this.body({
+    const answer = await this.change({
       operation: 'startDropIn',
       method: 'POST',
       path: `${API}/homes/${segment(homeId)}/drop-ins`,
       json,
-      key: this.newKey(),
       success: [201],
       answer: 'drop_in',
     });
+    return answer.body;
   }
 
   /** End a Drop In, for the person who dropped in and the owner: the cloud answers
@@ -680,6 +685,36 @@ export class CloudClient {
     return (await this.send(call)).body;
   }
 
+  /** Forget the keys of the changes whose outcome is unknown: their session has ended. */
+  forget(): void {
+    this.unknown.clear();
+  }
+
+  /**
+   * Send a change that the app API gives an Idempotency-Key, with the key it was first sent
+   * with while its outcome is unknown: after no answer, a busy `409` or a `5xx`, which may
+   * have made it ("Don't retry with a new idempotency key until you've resolved the original
+   * outcome", Stripe, Server errors, read 2026-12-26). Any other answer settles it, and the
+   * next such change has a new key.
+   */
+  private async change<K extends AppDefinition | null>(
+    call: Omit<Call<K>, 'bearer' | 'key'>,
+  ): Promise<Answer<K>> {
+    const change = JSON.stringify([call.method, call.path, call.json]);
+    const key = this.unknown.get(change) ?? this.newKey();
+    this.unknown.set(change, key);
+    try {
+      const answer = await this.send({ ...call, key });
+      this.unknown.delete(change);
+      return answer;
+    } catch (error) {
+      if (!(error instanceof Unreachable || error instanceof Unavailable || busy(error))) {
+        this.unknown.delete(change);
+      }
+      throw error;
+    }
+  }
+
   /**
    * Send `call` with the session's access token. A 401 renews the token once, and sends the
    * call again with it; a session that has ended is `SignedOut`.
@@ -714,14 +749,18 @@ export class CloudClient {
       try {
         return await exchange(this.transport, call, this.clock);
       } catch (error) {
-        const busy = error instanceof Refused && error.status === 409 && error.type === ABOUT_BLANK;
-        const repeatable = call.key !== undefined && (busy || error instanceof Unreachable);
+        const repeatable = call.key !== undefined && (busy(error) || error instanceof Unreachable);
         if (!repeatable || attempt >= this.settings.retries) throw error;
       }
       await this.sleep(delay);
       delay *= 2;
     }
   }
+}
+
+/** A change's first copy still runs at the cloud: `409` `about:blank`, with its key. */
+function busy(error: unknown): boolean {
+  return error instanceof Refused && error.status === 409 && error.type === ABOUT_BLANK;
 }
 
 function read(operation: string, path: string) {

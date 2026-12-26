@@ -7,7 +7,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadSettings } from '@/app.config';
+import { developmentProvider } from '@/src/account/adapters/development';
+import { MemorySecrets } from '@/src/account/adapters/memory';
+import { Session } from '@/src/account/services/session';
 import {
+  SignInClient,
   SimulatedCloud,
   type ChannelFile,
   type CloudRequest,
@@ -20,6 +24,7 @@ import {
   type SetupAnswer,
   type SimulatedOptions,
   type SimulatedSettings,
+  type Transport,
   type UpdateAnswer,
   type UpdateReport,
   type UpdateRequest,
@@ -607,6 +612,68 @@ const LINH = { email: 'linh@example.com', name: 'Linh' };
 
 test('sign-in.json: a new owner signs in with Google, and a refresh token used twice ends the session', async () => {
   await new Replay('linh').run(example('sign-in'), {});
+});
+
+test("sign-out.json: the app's side: signed out at once, the token set apart through a 503, and sent again after its backoff", async () => {
+  // The example is the app's: the simulated cloud always serves, so the replay gives the
+  // example's 503 in its place, and checks the app's requests, its storage and its wait; the
+  // simulated cloud gives the 200.
+  const steps = example('sign-out');
+  const settings = loadSettings('development');
+  const cloud = new SimulatedCloud({ ...settings.cloud.simulated, latency: 0 }, [
+    settings.cloud.client_id,
+  ]);
+  const answers = steps.filter((step) => step.from === 'cloud');
+  const NAME = 'session.example';
+  const secrets = new MemorySecrets();
+  const sent: CloudRequest[] = [];
+  const transport: Transport = {
+    send: async (request) => {
+      if (request.target !== '/app/revoke') return cloud.send(request);
+      sent.push(request);
+      // As the app sends it: set apart, and no longer the session's.
+      expect([...secrets.kept.keys()]).toEqual([`${NAME}.revoking`]);
+      const answer = answers[sent.length - 1];
+      if (answer.status! < 500) return cloud.send(request);
+      return {
+        status: answer.status!,
+        headers: { 'content-type': 'application/json' },
+        body: new TextEncoder().encode(JSON.stringify(answer.message)),
+      };
+    },
+  };
+  const client = new SignInClient(transport, settings.cloud);
+  const waits: number[] = [];
+  const timers: (() => void)[] = [];
+  const session = new Session(client, secrets, settings.session, {
+    storeAs: NAME,
+    // The longest wait that the backoff draws.
+    random: () => 1 - Number.EPSILON,
+    later: (run, milliseconds) => {
+      waits.push(milliseconds / 1000);
+      timers.push(run);
+    },
+  });
+  await session.restore();
+  const person = { displayName: LINH.name, email: LINH.email };
+  expect(await session.signIn(developmentProvider(client, person))).toBe(true);
+  const token = secrets.kept.get(NAME)!;
+  await session.signOut();
+  expect(session.current()).toEqual({ status: 'signedOut', ended: false });
+  expect(waits).toHaveLength(1);
+  expect(waits[0]).toBeLessThanOrEqual(settings.session.revoke_first);
+  expect(waits[0]).toBeGreaterThan(settings.session.revoke_first / 2);
+  timers.shift()!();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const requests = steps.filter((step) => step.from === 'app');
+  expect(sent.map((request) => `${request.method} ${request.target}`)).toEqual(
+    requests.map((step) => step.request),
+  );
+  for (const [index, request] of sent.entries()) {
+    const form = Object.fromEntries(new URLSearchParams(request.body));
+    expect(form).toEqual({ ...requests[index].message, token });
+  }
+  expect([timers, secrets.kept.size]).toEqual([[], 0]);
 });
 
 test('development.json: the development provider signs a test person in', async () => {

@@ -14,6 +14,11 @@ export interface SignInSettings {
 export interface SessionSettings {
   /** Seconds before its access token expires when the session refreshes it. */
   refresh_margin: number;
+  /** Seconds that a revocation waits at most after its first failed attempt: then twice as long
+   *  after each, up to `revoke_max`. */
+  revoke_first: number;
+  /** Seconds that a revocation waits at most between two attempts. */
+  revoke_max: number;
 }
 
 /** The query cache of what the cloud answers (config/base.toml, [queries]). */

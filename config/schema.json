@@ -32,9 +32,11 @@
     "session": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["refresh_margin"],
+      "required": ["refresh_margin", "revoke_first", "revoke_max"],
       "properties": {
-        "refresh_margin": { "type": "integer", "minimum": 0 }
+        "refresh_margin": { "type": "integer", "minimum": 0 },
+        "revoke_first": { "type": "number", "exclusiveMinimum": 0 },
+        "revoke_max": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "queries": {

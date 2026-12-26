@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The session of the person signed in (ADR-0004, decision 4), which is the cloud client's
 // credentials: the refresh token in secure storage, the access token in memory only, one
-// refresh at a time whoever asks, and the end of the session when the cloud refuses its token.
+// refresh at a time whoever asks, the end of the session when the cloud refuses its token, and
+// the revocations that wait after a sign-out.
 import {
   INVALID_GRANT,
   OAuthRefused,
+  Unavailable,
   Unreachable,
   type Credentials,
   type SignInClient,
@@ -14,6 +16,7 @@ import type { App } from '@/src/shared/protocols';
 
 import type { SignInProvider } from '../ports/providers';
 import type { Secrets } from '../ports/secrets';
+import { Revocations } from './revocations';
 
 /**
  * The refresh token's name in secure storage: one for each cloud, so that a build moved to
@@ -41,6 +44,10 @@ export interface SessionOptions {
   onEnd?: () => void;
   /** The time, in milliseconds since 1970. */
   clock?: () => number;
+  /** A number from 0 to 1, below 1: a revocation's backoff's jitter. */
+  random?: () => number;
+  /** Runs `work` once `milliseconds` have passed: a revocation sent again. */
+  later?: (work: () => void, milliseconds: number) => void;
 }
 
 export class Session implements Credentials {
@@ -56,6 +63,8 @@ export class Session implements Credentials {
   private restored: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly clock: () => number;
+  /** The refresh tokens set apart for their revocation, beside this cloud's session. */
+  private readonly revocations: Revocations;
 
   constructor(
     private readonly client: SignInClient,
@@ -64,6 +73,12 @@ export class Session implements Credentials {
     private readonly options: SessionOptions,
   ) {
     this.clock = options.clock ?? Date.now;
+    this.revocations = new Revocations(client, secrets, settings, {
+      storeAs: `${options.storeAs}.revoking`,
+      store: (work) => this.store(work),
+      random: options.random,
+      later: options.later,
+    });
   }
 
   /** The state now. It is replaced, never changed, as React's useSyncExternalStore needs. */
@@ -77,8 +92,9 @@ export class Session implements Credentials {
   };
 
   /**
-   * At start: the session kept from before, if any. Storage that cannot be read counts as
-   * none. It happens once, and a request made meanwhile waits for it.
+   * At start: the session kept from before, if any, and the revocations that wait, sent at
+   * once. Storage that cannot be read counts as none. It happens once, and a request made
+   * meanwhile waits for it.
    */
   restore(): Promise<void> {
     this.restored ??= this.load();
@@ -87,11 +103,18 @@ export class Session implements Credentials {
 
   private async load(): Promise<void> {
     const generation = this.generation;
+    const setApart = await this.revocations.restore();
     let token: string | null;
     try {
       token = await this.store(() => this.secrets.get(this.options.storeAs));
     } catch {
       token = null;
+    }
+    if (token !== null && setApart.has(token)) {
+      // The app stopped as the person signed out, after the token was set apart for its
+      // revocation alone: it never signs in again.
+      token = null;
+      void this.store(() => this.secrets.delete(this.options.storeAs)).catch(() => undefined);
     }
     if (generation !== this.generation || this.state.status !== 'restoring') return;
     this.refreshToken = token;
@@ -116,16 +139,19 @@ export class Session implements Credentials {
     return true;
   }
 
-  /** Sign out: the session ends here at once, then at the cloud, if it can be reached. */
+  /**
+   * Sign out: the session ends here at once, whatever the cloud answers, and then at the cloud,
+   * once its refresh token has been set apart for its revocation alone, which goes again later
+   * when it fails (the app API 1.24, Signing out). It settles once the first attempt has.
+   */
   async signOut(): Promise<void> {
     const token = this.refreshToken;
+    // Stored before the session's own copy is deleted: `store` keeps their order.
+    const setApart = token === null ? null : this.revocations.setApart(token);
     await this.end(false);
     if (token === null) return;
-    try {
-      await this.client.revoke(token);
-    } catch {
-      // Nobody holds its token any more, and the cloud ends a session left unused.
-    }
+    await setApart;
+    await this.revocations.send(token);
   }
 
   async accessToken(): Promise<string | null> {
@@ -176,14 +202,15 @@ export class Session implements Credentials {
   }
 
   /**
-   * A refresh, sent again at once with the same token when no answer came: the cloud may have
-   * answered one that reached it (the app API 1.3, Refreshing).
+   * A refresh, sent again at once with the same token when no answer came, or a `5xx`: the
+   * cloud may have made one that reached it, which the same token picks up within
+   * `refresh_reuse` (the app API 1.3 and 1.24, Refreshing and Errors).
    */
   private async refreshWith(token: string): Promise<App.TokenResponse> {
     try {
       return await this.client.refresh(token);
     } catch (error) {
-      if (!(error instanceof Unreachable)) throw error;
+      if (!(error instanceof Unreachable || error instanceof Unavailable)) throw error;
     }
     return this.client.refresh(token);
   }

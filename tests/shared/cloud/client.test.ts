@@ -394,6 +394,120 @@ test('a request without an Idempotency-Key is never sent again, nor one past its
   expect(delays).toHaveLength(SETTINGS.retries);
 });
 
+test('a change that a 5xx answered is not sent again by itself; sent again by the person, it keeps its key and gets its first answer', async () => {
+  const { person, spy, cloud, delays } = setUp();
+  const { client } = await person('Linh');
+  /** The first answers of the changes that the cloud made, then could not give. */
+  const made: unknown[] = [];
+  /** Send `change` while the cloud makes it but cannot answer, then again: its second answer. */
+  async function again<T>(change: () => Promise<T>): Promise<T> {
+    spy.instead.push(async (request) => {
+      const first = await cloud.send(request);
+      made.push(JSON.parse(new TextDecoder().decode(first.body)));
+      return { status: 503, headers: {}, body: new Uint8Array() };
+    });
+    expect(await refusal(change())).toBeInstanceOf(Unavailable);
+    const sent = spy.requests.length;
+    const answer = await change();
+    expect(spy.requests).toHaveLength(sent + 1);
+    const [first, retry] = spy.requests.slice(-2);
+    expect(retry.headers['idempotency-key']).toMatch(/^"[0-9a-f-]{36}"$/);
+    expect([retry.headers['idempotency-key'], retry.body]).toEqual([
+      first.headers['idempotency-key'],
+      first.body,
+    ]);
+    return answer;
+  }
+  const home = await again(() => client.createHome(HOME));
+  expect(home).toEqual(made.at(-1));
+  const homeKey = spy.requests.at(-1)!.headers['idempotency-key'];
+  expect(await again(() => client.addProfile(home.id, 'Bà'))).toEqual(made.at(-1));
+  const robot = new Robot(ROBOT);
+  const signed = await registration(client, home.id, robot);
+  const registered = await again(() => client.registerDevice(home.id, { registration: signed }));
+  expect([registered.device, registered.added]).toEqual([made.at(-1), true]);
+  const session: DeviceSession = {
+    startDropIn: async () => ({ joined: true }),
+    endConversation: () => {},
+  };
+  const hello = { ...HELLO, link: '3.15', drop_in: { on: true }, allowed_classes: ['privacy'] };
+  expect(cloud.connectDevice(robot.key, hello, session)).toBe('hello');
+  // The same Drop In, with a media token made again, as the cloud keeps none (Dropping in).
+  const dropIn = await again(() => client.startDropIn(home.id, ROBOT));
+  const first = made.at(-1) as typeof dropIn;
+  expect(dropIn).toEqual({
+    ...first,
+    media: { livekit: { ...first.media!.livekit, token: expect.any(String) } },
+  });
+  expect(delays).toEqual([]);
+  // Settled, the same change is a new one, with a new key: a second home of that name.
+  await client.createHome(HOME);
+  expect(spy.requests.at(-1)!.headers['idempotency-key']).not.toBe(homeKey);
+  expect((await client.homes()).homes).toHaveLength(2);
+});
+
+test('a change that found no cloud, or its first copy running, keeps its key for the person; one altered, refused, or of a session ended has a new one', async () => {
+  const { person, spy } = setUp();
+  const { client } = await person('Linh');
+  const key = () => spy.requests.at(-1)!.headers['idempotency-key'];
+  const failing = (answer: () => Promise<CloudResponse>) => {
+    for (let attempt = 0; attempt <= SETTINGS.retries; attempt++) spy.instead.push(answer);
+  };
+  // No answer, however many times the client sends it.
+  failing(async () => {
+    throw new Unreachable('offline');
+  });
+  expect(await refusal(client.createHome(HOME))).toBeInstanceOf(Unreachable);
+  const lost = key();
+  // Another name: a new change. Refused, it is settled, and goes next with a new key.
+  const other = { ...HOME, name: 'Nhà Minh' };
+  spy.instead.push(async () => ({
+    status: 400,
+    headers: { 'content-type': 'application/problem+json' },
+    body: new TextEncoder().encode(
+      JSON.stringify({ type: 'about:blank', title: 'Bad Request', status: 400 }),
+    ),
+  }));
+  expect(await refusal(client.createHome(other))).toBeInstanceOf(Refused);
+  const refused = key();
+  expect(refused).not.toBe(lost);
+  await client.createHome(other);
+  expect([key() === refused, key() === lost]).toEqual([false, false]);
+  // The first, sent again: its key still.
+  await client.createHome(HOME);
+  expect(key()).toBe(lost);
+  // Its first copy runs still, each time the client sends it.
+  const third = { ...HOME, name: 'Nhà Lan' };
+  failing(async () => ({
+    status: 409,
+    headers: { 'content-type': 'application/problem+json' },
+    body: new TextEncoder().encode(
+      JSON.stringify({ type: 'about:blank', title: 'Conflict', status: 409 }),
+    ),
+  }));
+  expect(await refusal(client.createHome(third))).toBeInstanceOf(Refused);
+  const busy = key();
+  await client.createHome(third);
+  expect(key()).toBe(busy);
+  // A session that ends forgets them all.
+  spy.instead.push(async () => ({ status: 503, headers: {}, body: new Uint8Array() }));
+  const fourth = { ...HOME, name: 'Nhà Hoa' };
+  expect(await refusal(client.createHome(fourth))).toBeInstanceOf(Unavailable);
+  const forgotten = key();
+  client.forget();
+  await client.createHome(fourth);
+  expect(key()).not.toBe(forgotten);
+  // The same body for another home is another change, with a key of its own.
+  const [first, second] = (await client.homes()).homes.map((home) => home.id);
+  spy.instead.push(async () => ({ status: 503, headers: {}, body: new Uint8Array() }));
+  expect(await refusal(client.addProfile(first, 'Bà'))).toBeInstanceOf(Unavailable);
+  const firstHome = key();
+  await client.addProfile(second, 'Bà');
+  expect(key()).not.toBe(firstHome);
+  const names = (await client.homes()).homes.map((home) => home.name);
+  expect(names.sort()).toEqual(['Nhà Hoa', 'Nhà Lan', 'Nhà Linh', 'Nhà Minh']);
+});
+
 test('joining tells a first join from a retry, and the invitation stays usable for neither else', async () => {
   const { person } = setUp();
   const { client: owner } = await person('Linh');

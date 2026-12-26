@@ -38,6 +38,8 @@ const { server: SERVER } = runtimeSettings().cloud.simulated;
 const AT_ONCE = new Uint8Array(4);
 /** A fraction of a device's wait: half of it. */
 const HALF = Uint8Array.of(0x80, 0, 0, 0);
+/** A fraction of a device's wait: nearly all of it. */
+const ALL = Uint8Array.of(0xff, 0xff, 0xff, 0xff);
 
 /** Randomness, but for the draws of four bytes that a test queues: a fraction of a device's wait
  * before its next attempt. */
@@ -335,6 +337,15 @@ describe('set up from outside its home, it is held (the cloud link 3.17, Held fo
     expect([device.held, device.open]).toEqual([true, true]);
   });
 
+  test('a choice made on it while held stays as a request finds the hold again, as the robot forgets on a change of its binding alone (ai-robot modules/updates.py, _on_binding)', async () => {
+    const { device, clock } = await held(true);
+    const updater = device.updater;
+    if (updater === null) throw new Error('no updates');
+    updater.automatic = false;
+    clock.pass(LONGEST);
+    expect([device.held, updater.automatic]).toEqual([true, false]);
+  });
+
   test('each wait is drawn anew, from half of reconnect_max up to all of it', async () => {
     const { clock, draws } = await held();
     draws.queued.push(AT_ONCE);
@@ -461,21 +472,26 @@ describe('set up from outside its home, it is held (the cloud link 3.17, Held fo
 });
 
 describe('a device that updates itself keeps what it has from one session to the next', () => {
-  test('removed by its home during its session: set-up opens by itself, its updates end, and a request that finds it unknown leaves set-up as it is', async () => {
+  test('removed by its home during its session: set-up opens by itself, its updates stay out of session, and a request that finds it unknown leaves set-up and its choices as they are', async () => {
     const made = await added({}, true);
     const { device, api, home, id, clock } = made;
     const version = install(made);
+    const updater = device.updater;
+    if (updater === null) throw new Error('no updates');
     await api.removeDevice(home.id, id);
-    expect([device.bound, device.held, device.open, device.updater]).toEqual([
+    expect([device.bound, device.held, device.open, device.updater?.connected]).toEqual([
       false,
       false,
       true,
-      null,
+      false,
     ]);
     expect(device.info()).toMatchObject({ device: { software: version } });
-    // It keeps asking its server, which knows it no more; set-up closed on it stays closed.
+    // It keeps asking its server, which knows it no more; set-up closed on it stays closed, and a
+    // choice made on it since stays, as the robot's updates forget on a change of its binding
+    // alone (ai-robot modules/updates.py, _on_binding).
     expect(clock.pending).toBe(1);
     device.closeSetUp();
+    updater.automatic = false;
     clock.pass(LONGEST);
     expect([device.bound, device.open, device.connecting, clock.pending]).toEqual([
       false,
@@ -483,6 +499,7 @@ describe('a device that updates itself keeps what it has from one session to the
       false,
       1,
     ]);
+    expect(updater.automatic).toBe(false);
   });
 
   test('removed, then set up again by its home: what it keeps whatever its server says stays, and its owner choices and its Drop In setting start again', async () => {
@@ -501,9 +518,43 @@ describe('a device that updates itself keeps what it has from one session to the
     expect(await scan(flow, device)).toMatchObject({ step: 'added' });
     clock.pass(LONGEST);
     const after = device.updater;
-    expect(after).not.toBe(before);
+    expect(after).toBe(before);
     expect([after?.privacy, after?.charging, after?.muted]).toEqual([false, false, true]);
     expect([after?.channel, after?.automatic, after?.dropIn]).toEqual(['stable', true, false]);
+  });
+
+  test("removed by its home during an install, it goes on with it, and connects again as it restarts, forgetting its owner's choices (ai-robot modules/updates.py, _forget)", async () => {
+    const made = await added({}, true);
+    const { device, api, home, id, clock, draws } = made;
+    const updater = device.updater;
+    if (updater === null) throw new Error('no updates');
+    updater.dropIn = true;
+    const version = device.publishUpdate(NOTES);
+    clock.pass(STEP);
+    expect(updater.report().install).toEqual({ version, state: 'downloading', progress: 50 });
+    // As set-up opens by itself, the device draws the code that it shows, then its next attempt,
+    // at nearly its longest: it restarts before it.
+    draws.queued.push(HALF, ALL);
+    await api.removeDevice(home.id, id);
+    expect(device.updater).toBe(updater);
+    expect([device.bound, device.open, updater.connected, updater.dropIn]).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    expect(updater.report().install).toEqual({ version, state: 'downloading', progress: 50 });
+    // Its home sets it up again; restarted into the release, it is bound with its new registration.
+    const { flow } = made.start();
+    expect(await scan(flow, device)).toMatchObject({ step: 'added' });
+    clock.pass(3 * STEP);
+    expect([device.bound, device.held, updater.connected]).toEqual([false, false, false]);
+    clock.pass(STEP);
+    expect([device.bound, updater.connected, updater.software]).toEqual([true, true, version]);
+    expect((await api.devices(home.id)).devices[0]).toMatchObject({
+      software: version,
+      connected: true,
+    });
   });
 
   test('given another network by its home, it connects again as set-up finishes, keeping its choices, its Drop In setting and its installs', async () => {
@@ -534,9 +585,9 @@ describe('a device that updates itself keeps what it has from one session to the
     expect((await api.devices(home.id)).devices[0]).toMatchObject({ setup: { open: false } });
   });
 
-  test('held, it has no updates; confirmed, it updates itself again', async () => {
+  test('held, its updates open no session; confirmed, they do again', async () => {
     const { device, api, home, id, clock, version } = await held(true);
-    expect(device.updater).toBeNull();
+    expect([device.updater?.connected, device.updater?.software]).toEqual([false, version]);
     await api.confirmDevice(home.id, id);
     clock.pass(LONGEST);
     expect([device.updater?.connected, device.updater?.software]).toEqual([true, version]);

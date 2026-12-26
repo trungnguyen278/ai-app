@@ -5,7 +5,8 @@
 // answers to each request, and what it does when the cloud requires an update; and the Drop Ins
 // that it takes and ends (the cloud link 3.15, Drop In); and its set-up, which it reports, and
 // which the cloud asks it to open (the cloud link 3.16, Opening set-up); and its home holding it
-// (the cloud link 3.17, Held for its home).
+// (the cloud link 3.17, Held for its home), and what it forgets once no longer bound (ai-robot
+// modules/updates.py, _forget).
 import { nextVersion, SimulatedUpdater, type SetupAnswer } from '@/src/shared/cloud';
 
 import { Clock } from '../clock';
@@ -354,20 +355,32 @@ test('it ignores a notice of another channel, or of the version that it reports'
   expect(sim.clock.pending).toBe(1);
 });
 
-test('removed, it stops, and its timers with it', async () => {
+test("removed, it says so, and its install goes on, as the robot's does", async () => {
   const sim = await withUpdater();
   sim.cloud.publishChannel(stable({ version: '0.8.0' }));
   sim.updater.connect();
   sim.clock.pass(0);
   expect(sim.clock.pending).toBe(1);
   expect((await sim.send('DELETE', sim.path, { token: sim.linh.access })).status).toBe(204);
-  expect([sim.gone(), sim.clock.pending, sim.updater.connected]).toEqual([1, 0, false]);
-  // Its next hello finds a cloud that no longer knows it.
+  expect([sim.gone(), sim.clock.pending, sim.updater.connected]).toEqual([1, 1, false]);
+  // It connects again, and finds a cloud that no longer knows it: its install goes on.
   expect(sim.updater.connect()).toBe('invalid_client');
-  expect(sim.gone()).toBe(2);
+  expect([sim.gone(), sim.clock.pending]).toEqual([2, 1]);
+  // Restarted into the release, it says hello, and finds that cloud again.
+  sim.clock.pass(STEP * 5);
+  expect([sim.updater.software, sim.gone(), sim.clock.pending]).toEqual(['0.8.0', 3, 0]);
 });
 
-test('held by its home, it stops, and its timers with it, says so, and opens no session (the cloud link 3.17, Held for its home)', async () => {
+test('connected to another server, its hello goes there', async () => {
+  const sim = await withUpdater();
+  const other = await withRobot();
+  expect(sim.updater.connect({ cloud: other.cloud, registration: undefined })).toBe(
+    'invalid_client',
+  );
+  expect(sim.updater.connect({ cloud: sim.cloud, registration: undefined })).toBe('hello');
+});
+
+test('held by its home, it says so, and opens no session, and its install goes on (the cloud link 3.17, Held for its home)', async () => {
   const sim = await withRobot();
   const clock = new Clock();
   const told: string[] = [];
@@ -397,8 +410,139 @@ test('held by its home, it stops, and its timers with it, says so, and opens no 
   });
   expect(again.status).toBe(200);
   expect(updater.connect()).toBe('authorization_pending');
-  expect([told, updater.connected, clock.pending]).toEqual([['held'], false, 0]);
+  expect([told, updater.connected, clock.pending]).toEqual([['held'], false, 1]);
   expect((await sim.read()).held).toBe(true);
+  // Restarted into the release, it says hello, and its home holds it still.
+  clock.pass(STEP * 5);
+  expect([updater.software, told, clock.pending]).toEqual(['0.8.0', ['held', 'held'], 0]);
+  // Its home's set-up gives it the registration that binds it now: its requests name that one.
+  expect(updater.connect({ cloud: sim.cloud, registration: sim.robot.lastRegistration })).toBe(
+    'hello',
+  );
+  expect(updater.connected).toBe(true);
+});
+
+describe("no longer bound, it forgets its owner's choices, as the robot's updates do (ai-robot modules/updates.py, _forget)", () => {
+  test('an install that its owner chose and that waits goes, with their choices and its Drop In setting', async () => {
+    const sim = await withUpdater();
+    sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+    sim.updater.connect();
+    await sim.ask('configureUpdates', { automatic: false });
+    sim.clock.pass(0);
+    sim.updater.setBusy(true);
+    await sim.ask('installUpdate', { version: '0.8.0' });
+    sim.updater.dropIn = true;
+    sim.updater.forget();
+    expect([sim.updater.channel, sim.updater.automatic, sim.updater.dropIn]).toEqual([
+      'stable',
+      true,
+      false,
+    ]);
+    // Its automatic updates on again, it chose the release by itself: turned off, they drop it.
+    expect((await sim.update()).install).toEqual({
+      version: '0.8.0',
+      state: 'waiting',
+      waiting_for: 'idle',
+    });
+    await sim.ask('configureUpdates', { automatic: false });
+    expect((await sim.update()).install).toBeUndefined();
+  });
+
+  test('a release whose install its owner cancelled, it installs by itself again', async () => {
+    const sim = await withUpdater();
+    sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+    sim.updater.setBusy(true);
+    sim.updater.connect();
+    sim.clock.pass(0);
+    await sim.ask('cancelUpdate', { version: '0.8.0' });
+    sim.updater.setBusy(false);
+    expect((await sim.update()).install).toBeUndefined();
+    sim.updater.forget();
+    expect((await sim.update()).install).toEqual({
+      version: '0.8.0',
+      state: 'downloading',
+      progress: 0,
+    });
+    sim.clock.pass(STEP * 5);
+    expect(sim.updater.software).toBe('0.8.0');
+  });
+
+  test('following another channel, it follows its default again, and reads its file', async () => {
+    const sim = await withUpdater();
+    sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+    sim.cloud.publishChannel({
+      channel: 'beta',
+      releases: [{ kind: 'robot', model: 'concept-v0', version: '0.9.0-beta.1' }],
+    });
+    sim.updater.connect();
+    await sim.ask('configureUpdates', { channel: 'beta', automatic: false });
+    sim.clock.pass(0);
+    expect(sim.updater.available).toBe('0.9.0-beta.1');
+    sim.updater.forget();
+    expect([sim.updater.channel, sim.updater.available]).toEqual(['stable', undefined]);
+    sim.clock.pass(0);
+    expect(await sim.update()).toMatchObject({
+      channel: 'stable',
+      available: '0.8.0',
+      install: { version: '0.8.0', state: 'downloading', progress: 0 },
+    });
+  });
+
+  test('an install under way stays, even one that its owner chose', async () => {
+    const sim = await withUpdater();
+    sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+    sim.updater.connect();
+    await sim.ask('configureUpdates', { automatic: false });
+    sim.clock.pass(0);
+    sim.updater.installOnDevice();
+    sim.clock.pass(STEP);
+    sim.updater.forget();
+    expect((await sim.update()).install).toEqual({
+      version: '0.8.0',
+      state: 'downloading',
+      progress: 50,
+    });
+    sim.clock.pass(STEP * 4);
+    expect(sim.updater.software).toBe('0.8.0');
+  });
+
+  test('the last install that failed stays', async () => {
+    const sim = await withUpdater();
+    sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+    sim.updater.failNext = 'rolled_back';
+    sim.updater.connect();
+    sim.clock.pass(0);
+    sim.clock.pass(STEP * 3);
+    sim.updater.forget();
+    expect((await sim.update()).install).toEqual({
+      version: '0.8.0',
+      state: 'failed',
+      error: 'rolled_back',
+    });
+  });
+
+  test('an install that the cloud required stays one that it requires', async () => {
+    const sim = await withUpdater();
+    sim.cloud.publishChannel(stable({ version: '0.8.0' }));
+    sim.updater.setBusy(true);
+    sim.updater.connect();
+    await sim.ask('configureUpdates', { automatic: false });
+    sim.clock.pass(0);
+    sim.cloud.setLowest('robot', 'concept-v0', '0.7.0');
+    // The cloud allows its software again before it installs the release: its next hello opens a
+    // session.
+    sim.cloud.setLowest('robot', 'concept-v0', undefined);
+    sim.clock.pass(STEP);
+    expect(sim.updater.connected).toBe(true);
+    sim.updater.forget();
+    // Its automatic updates off, it still installs the release.
+    await sim.ask('configureUpdates', { automatic: false });
+    expect((await sim.update()).install).toEqual({
+      version: '0.8.0',
+      state: 'waiting',
+      waiting_for: 'idle',
+    });
+  });
 });
 
 test('the studio publishes the next minor version, a pre-release on a channel but stable', () => {
