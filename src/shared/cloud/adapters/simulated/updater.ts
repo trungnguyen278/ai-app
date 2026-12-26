@@ -4,7 +4,9 @@
 // chooses from its channel's file, the update requests that it answers, and its installs, which
 // take a step at a time; its Drop In setting, which the cloud relays alike, and the Drop Ins that
 // it takes and ends (3.15, Drop In); and its set-up, which it reports, and which the cloud asks it
-// to open (3.16, Opening set-up). The studio's simulated devices update so, and tests drive one.
+// to open (3.16, Opening set-up); and the registration that its assertion names, for which its
+// home may hold it (3.17, Held for its home). The studio's simulated devices update so, and tests
+// drive one.
 import { choose, compareVersions, readVersion } from './updates';
 import type { HelloAnswer } from './devices';
 import type {
@@ -28,7 +30,12 @@ import type { PublicJwk } from './registration';
 /** The cloud as a simulated device reaches it: its side of the cloud link, and the update
  *  channels' files, which their publisher serves. */
 export interface DeviceCloud {
-  connectDevice(key: PublicJwk, hello: Hello, session: DeviceSession): HelloAnswer;
+  connectDevice(
+    key: PublicJwk,
+    hello: Hello,
+    session: DeviceSession,
+    registration?: string,
+  ): HelloAnswer;
   reportUpdate(key: PublicJwk, update: UpdateReport): void;
   reportDropIn(key: PublicJwk, dropIn: DropInReport): void;
   reportAllowedClasses(key: PublicJwk, classes: string[]): void;
@@ -41,15 +48,21 @@ export interface SimulatedUpdaterOptions {
   cloud: DeviceCloud;
   /** The key that the device registered. */
   key: PublicJwk;
+  /** The `jti` of the registration that the device signed last, which its assertion names (the
+   *  cloud link 3.17), if it keeps one. */
+  registration?: string;
   /** What the device is, and the software that it runs at first. */
   device: Description;
   /** Seconds that each step of an install takes, and between the hellos of a device that the
    *  cloud refused. */
   step: number;
   /** Runs `act` in `seconds`, and gives what cancels it: `setTimeout` by default. */
-  schedule?: (seconds: number, act: () => void) => () => void;
+  schedule?: Schedule;
   /** Its session ended for good: the cloud revoked it, or knows it no more. */
   onGone?: () => void;
+  /** Its home holds it (`authorization_pending`), and it opened no session: it says hello no
+   *  more, and the device asks again when it chooses (the cloud link 3.17, Held for its home). */
+  onHeld?: () => void;
   /** Its set-up, if it opens set-up on request: its hello carries it, and the cloud's
    *  `setup.open` reaches it. */
   setup?: DeviceSetUp;
@@ -62,10 +75,13 @@ export interface DeviceSetUp {
   openSetup(): Promise<SetupAnswer>;
 }
 
-// The version of the cloud link that the simulated devices speak: 3.16, which carries the update
-// requests and notices, since 3.9, Drop In, since 3.15, and opening set-up, since 3.16
-// (ai-platform, protocols/cloud).
-export const LINK = '3.16';
+/** Runs `act` in `seconds`, and gives what cancels it. */
+export type Schedule = (seconds: number, act: () => void) => () => void;
+
+// The version of the cloud link that the simulated devices speak: 3.17, which carries the update
+// requests and notices, since 3.9, Drop In, since 3.15, opening set-up, since 3.16, and the
+// registration that each assertion names, since 3.17 (ai-platform, protocols/cloud).
+export const LINK = '3.17';
 // The safety classes that a device's owner may allow (the cloud link, Capabilities; SEC-8): it
 // takes a Drop In only while `privacy` is allowed.
 const INFORMATIONAL = 'informational';
@@ -93,6 +109,15 @@ const FAILING_STEP = 2;
 const IDLE = 'idle';
 const CHARGER = 'charger';
 
+/** Its session after each answer to its hello: `authorization_pending` holds it, and opens none
+ *  (the cloud link 3.17, Held for its home). */
+const LINKS = {
+  hello: 'open',
+  update_required: 'refused',
+  invalid_client: 'gone',
+  authorization_pending: 'held',
+} as const satisfies Record<HelloAnswer, string>;
+
 /** Who chose an install: its owner, the device by itself, or the cloud, which requires it. */
 type Origin = 'owner' | 'self' | 'required';
 
@@ -100,14 +125,17 @@ type Origin = 'owner' | 'self' | 'required';
 export class SimulatedUpdater implements DeviceSession {
   private readonly cloud: DeviceCloud;
   private readonly key: PublicJwk;
+  private readonly registration: string | undefined;
   private readonly device: Description;
   private readonly step: number;
-  private readonly schedule: (seconds: number, act: () => void) => () => void;
+  private readonly schedule: Schedule;
   private readonly onGone: () => void;
+  private readonly onHeld: () => void;
   private readonly setup: DeviceSetUp | undefined;
   private readonly watchers = new Set<() => void>();
-  /** Its session: open, refused with `update_required`, ended for good, or not begun. */
-  private link: 'open' | 'refused' | 'gone' | 'none' = 'none';
+  /** Its session: open, refused with `update_required`, ended for good, held by its home, or not
+   *  begun. */
+  private link: 'open' | 'refused' | 'gone' | 'held' | 'none' = 'none';
   private stopTicking: (() => void) | undefined;
   private steps = 0;
   /** Who chose its install, if it has one. */
@@ -139,10 +167,12 @@ export class SimulatedUpdater implements DeviceSession {
   constructor(options: SimulatedUpdaterOptions) {
     this.cloud = options.cloud;
     this.key = options.key;
+    this.registration = options.registration;
     this.device = { ...options.device };
     this.step = options.step;
-    this.schedule = options.schedule ?? later;
+    this.schedule = options.schedule ?? afterSeconds;
     this.onGone = options.onGone ?? (() => {});
+    this.onHeld = options.onHeld ?? (() => {});
     const { setup } = options;
     this.setup = setup;
     // A device that does not open set-up on request has no answer to `setup.open`.
@@ -327,11 +357,13 @@ export class SimulatedUpdater implements DeviceSession {
         ...(this.setup === undefined ? {} : { setup: { open: this.setup.open } }),
       },
       this,
+      this.registration,
     );
-    this.link = answer === 'hello' ? 'open' : answer === 'update_required' ? 'refused' : 'gone';
-    if (this.link === 'gone') {
+    this.link = LINKS[answer];
+    if (this.link === 'gone' || this.link === 'held') {
       this.stop();
-      this.onGone();
+      if (this.link === 'gone') this.onGone();
+      else this.onHeld();
     } else {
       // Refused, it looks for an update at once, and installs it by itself (Update required).
       if (this.link === 'refused') this.read();
@@ -561,7 +593,8 @@ export function nextVersion(versions: readonly string[], channel: string): strin
   return channel === CHANNELS[0] ? next : `${next}-${channel}.1`;
 }
 
-function later(seconds: number, act: () => void): () => void {
+/** Runs `act` in `seconds`, on `setTimeout`, and gives what cancels it. */
+export function afterSeconds(seconds: number, act: () => void): () => void {
   const timer = setTimeout(act, seconds * 1000);
   return () => clearTimeout(timer);
 }

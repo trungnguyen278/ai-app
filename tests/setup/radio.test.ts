@@ -13,7 +13,8 @@ import {
 } from '@/src/setup';
 import { cryptoRandom } from '@/src/shared/bytes';
 
-import { scan, SETTINGS, world } from './world';
+import { signedIn } from '../account/render';
+import { HOME, scan, SETTINGS, world } from './world';
 
 jest.setTimeout(30_000);
 
@@ -177,5 +178,38 @@ describe('the radio the configuration names', () => {
     await flow.choose({ ssid: 'Quán cà phê', security: 'open', signal: 45, saved: false });
     expect(flow.current()).toMatchObject({ step: 'added' });
     expect(device.bound).toBe(false);
+  });
+
+  test("whose devices, held, ask again within the configuration's reconnect_max", async () => {
+    const made = await world({ devices: [] });
+    const radio = radioFor(
+      {
+        ...simulated,
+        simulated: { ...simulated.simulated, devices: 1, networks: [CAFE], reconnect_max: 0.01 },
+      },
+      made.cloud,
+      cloud,
+    ) as SimulatedRadio;
+    const [device] = radio.devices;
+    const ours = made.start({ radio });
+    await scan(ours.flow, device);
+    await ours.flow.choose({ ...CAFE, saved: false });
+    expect(device.bound).toBe(true);
+    // It loses what it keeps, and Minh sets it up: Linh's home holds it.
+    device.loseData();
+    const minh = await signedIn('Minh', made.cloud);
+    const home = await minh.api.createHome({ ...HOME, name: 'Nhà Minh' });
+    const his = made.start({ radio, api: minh.api, home });
+    await scan(his.flow, device);
+    await his.flow.choose({ ...CAFE, saved: false });
+    expect(his.flow.current()).toMatchObject({ step: 'failed', failure: 'taken' });
+    expect(device.held).toBe(true);
+    await made.api.confirmDevice(made.home.id, device.id.toLowerCase());
+    // Its next request, within a hundredth of a second, finds it confirmed.
+    const deadline = Date.now() + 5_000;
+    while (!device.bound && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect([device.bound, device.held]).toEqual([true, false]);
   });
 });

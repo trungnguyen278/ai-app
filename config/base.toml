@@ -108,6 +108,12 @@ attempts = 20
 # Seconds that each step of a simulated device's install takes, and between the hellos of one
 # that the cloud refused: short, so that the studio shows an install's states in turn.
 update_step = 2
+# The cloud link's reconnect_max of the simulated devices, in seconds: one that its home holds
+# asks again for a token after a wait between half of it and it (the cloud link 3.17, Held for
+# its home), whose values each side sets (Settings). Shorter than the robot's 60 (ai-robot,
+# software/config/base.toml, [cloud]), so that the studio shows a device confirmed come back
+# soon; less than [devices] follow_after_confirm, or loading the settings fails.
+reconnect_max = 10
 # The release notes of the updates that the studio publishes to the simulated cloud's channels:
 # the robot's releases, an https address as the update channels' notes are.
 release_notes = "https://github.com/trungnguyen278/ai-robot/releases"
@@ -154,7 +160,8 @@ follow_after_request = 10
 # confirmed it while the cloud held it, until it is online (the app API 1.21, Confirming a held
 # device): longer than the cloud link's reconnect_max, the longest that a held device waits before
 # it asks for a token again (the cloud link 3.17, Held for its home), 60 on the robot (ai-robot,
-# software/config/base.toml, [cloud] reconnect_max), with time for its token and its hello.
+# software/config/base.toml, [cloud] reconnect_max), with time for its token and its hello; and
+# more than [setup.simulated] reconnect_max, or loading the settings fails.
 follow_after_confirm = 90
 
 [cloud]

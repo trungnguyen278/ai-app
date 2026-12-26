@@ -24,6 +24,7 @@ export type {
   UpdateRequest,
 } from './adapters/simulated/model';
 export {
+  afterSeconds,
   LINK as SIMULATED_LINK,
   nextVersion,
   SimulatedUpdater,
@@ -31,6 +32,7 @@ export {
 export type {
   DeviceCloud,
   DeviceSetUp,
+  Schedule,
   SimulatedUpdaterOptions,
 } from './adapters/simulated/updater';
 export type { PublicJwk } from './adapters/simulated/registration';
