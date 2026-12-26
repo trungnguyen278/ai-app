@@ -108,12 +108,20 @@ attempts = 20
 # Seconds that each step of a simulated device's install takes, and between the hellos of one
 # that the cloud refused: short, so that the studio shows an install's states in turn.
 update_step = 2
-# The cloud link's reconnect_max of the simulated devices, in seconds: one that its home holds
-# asks again for a token after a wait between half of it and it (the cloud link 3.17, Held for
-# its home), whose values each side sets (Settings). Shorter than the robot's 60 (ai-robot,
-# software/config/base.toml, [cloud]), so that the studio shows a device confirmed come back
-# soon; less than [devices] follow_after_confirm, or loading the settings fails.
+# The cloud link's reconnect_max of the simulated devices, in seconds: the longest wait between a
+# device's attempts to reach its server, its registration's next one among them, and one that its
+# home holds asks again for a token after a wait between half of it and it (the cloud link 3.17,
+# Held for its home), whose values each side sets (Settings). Shorter than the robot's 60
+# (ai-robot, software/config/base.toml, [ports.cloud.websocket]), so that the studio shows a
+# device set up, or confirmed, come online soon; less than [devices] follow_after_confirm, or
+# loading the settings fails.
 reconnect_max = 10
+# Seconds that a simulated device's screen says that it connects, once set-up closes after a
+# registration, until its server accepts it, as the robot's bind_timeout of 120 (ai-robot,
+# software/config/base.toml, [modules.setup]): more than reconnect_max, or loading the settings
+# fails, so that its screen does not say that its home holds it before a set-up of that home has
+# reached the server (ai-robot ADR-0037, decision 7).
+bind_timeout = 20
 # The release notes of the updates that the studio publishes to the simulated cloud's channels:
 # the robot's releases, an https address as the update channels' notes are.
 release_notes = "https://github.com/trungnguyen278/ai-robot/releases"

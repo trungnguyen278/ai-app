@@ -20,6 +20,15 @@ jest.setTimeout(30_000);
 
 const CAFE = { ssid: 'Quán cà phê', security: 'open', signal: 45 } as const;
 
+/** Waits until `check` holds, five seconds at most: a simulated device's attempts to reach its
+ * server come on the clock of the app's own. */
+async function until(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!check() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 describe('the simulated radio', () => {
   test('asks once, and takes the answer it was given', async () => {
     const radio = new SimulatedRadio([], { state: 'ask', answer: 'blocked' });
@@ -145,10 +154,13 @@ describe('the radio the configuration names', () => {
     expect(radioFor({ ...setup, radio: 'bluetooth' }, transport, cloud)).toBeInstanceOf(NoRadio);
   });
 
-  test('its devices reach the simulated cloud, once added', async () => {
+  test("its devices reach the simulated cloud, once added, within the configuration's reconnect_max", async () => {
     const made = await world({ devices: [] });
     const radio = radioFor(
-      { ...simulated, simulated: { ...simulated.simulated, devices: 1, networks: [CAFE] } },
+      {
+        ...simulated,
+        simulated: { ...simulated.simulated, devices: 1, networks: [CAFE], reconnect_max: 0.01 },
+      },
       made.cloud,
       cloud,
     ) as SimulatedRadio;
@@ -158,7 +170,8 @@ describe('the radio the configuration names', () => {
     expect(networks.step).toBe('networks');
     await flow.choose({ ssid: 'Quán cà phê', security: 'open', signal: 45, saved: false });
     expect(flow.current()).toMatchObject({ step: 'added' });
-    expect(device.bound).toBe(true);
+    await until(() => device.bound);
+    expect([device.bound, device.connecting]).toEqual([true, false]);
   });
 
   test('and no server but its own', async () => {
@@ -177,7 +190,11 @@ describe('the radio the configuration names', () => {
     await scan(flow, device);
     await flow.choose({ ssid: 'Quán cà phê', security: 'open', signal: 45, saved: false });
     expect(flow.current()).toMatchObject({ step: 'added' });
-    expect(device.bound).toBe(false);
+    // It says that it connects, for the configuration's bind_timeout, which outlasts the test.
+    expect([device.bound, device.connecting]).toEqual([false, true]);
+    // It loses what it keeps: it asks no more, and no longer says that it connects.
+    device.loseData();
+    expect(device.connecting).toBe(false);
   });
 
   test("whose devices, held, ask again within the configuration's reconnect_max", async () => {
@@ -194,6 +211,7 @@ describe('the radio the configuration names', () => {
     const ours = made.start({ radio });
     await scan(ours.flow, device);
     await ours.flow.choose({ ...CAFE, saved: false });
+    await until(() => device.bound);
     expect(device.bound).toBe(true);
     // It loses what it keeps, and Minh sets it up: Linh's home holds it.
     device.loseData();
@@ -203,13 +221,12 @@ describe('the radio the configuration names', () => {
     await scan(his.flow, device);
     await his.flow.choose({ ...CAFE, saved: false });
     expect(his.flow.current()).toMatchObject({ step: 'failed', failure: 'taken' });
+    // Its next attempt, within a hundredth of a second, finds it held.
+    await until(() => device.held);
     expect(device.held).toBe(true);
     await made.api.confirmDevice(made.home.id, device.id.toLowerCase());
     // Its next request, within a hundredth of a second, finds it confirmed.
-    const deadline = Date.now() + 5_000;
-    while (!device.bound && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    await until(() => device.bound);
     expect([device.bound, device.held]).toEqual([true, false]);
   });
 });

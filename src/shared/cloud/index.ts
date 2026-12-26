@@ -25,6 +25,7 @@ export type {
 } from './adapters/simulated/model';
 export {
   afterSeconds,
+  deviceState,
   LINK as SIMULATED_LINK,
   nextVersion,
   SimulatedUpdater,
@@ -32,6 +33,7 @@ export {
 export type {
   DeviceCloud,
   DeviceSetUp,
+  DeviceState,
   Schedule,
   SimulatedUpdaterOptions,
 } from './adapters/simulated/updater';

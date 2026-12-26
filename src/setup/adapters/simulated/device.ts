@@ -4,23 +4,27 @@
 // its code, its networks, its settings and its key, and set-up opened again on a device bound,
 // when the owner asks on it, and, since 2.3, when the cloud relays the request of someone in its
 // home; not by itself on a network lost, which the simulated networks never are. It closes set-up
-// after its failed attempts, as the robot does, within set-up 2.5's limit. Since the cloud link
-// 3.17, each of its requests for a token names the registration that it signed last, so that its
-// home holds it once it has lost what it kept and someone outside the home has set it up (Held
-// for its home; ai-robot ADR-0037 and ADR-0038); the studio has it lose what it keeps. It reads
-// every message of the app's as JSON that every side can hold, checks it against the schema, and
-// answers as a device would, errors included. Each `connect` gives a link to it.
+// after its failed attempts, as the robot does, within set-up 2.5's limit. It reaches its server
+// as the robot's link does, at its next attempt after it signs a registration, and again after
+// each wait; since the cloud link 3.17, each of its requests for a token names the registration
+// that it signed last, so that its home holds it once it has lost what it kept and someone outside
+// the home has set it up (Held for its home; ai-robot ADR-0037 and ADR-0038); the studio has it
+// lose what it keeps. It reads every message of the app's as JSON that every side can hold, checks
+// it against the schema, and answers as a device would, errors included. Each `connect` gives a
+// link to it.
 import { p256 } from '@noble/curves/nist.js';
 
 import { base64url, checkedBase64url, cryptoRandom, type Random } from '@/src/shared/bytes';
 import {
   afterSeconds,
+  deviceState,
   nextVersion,
   SIMULATED_LINK,
   SimulatedUpdater,
   type ChannelFile,
   type DeviceCloud,
   type DeviceSetUp,
+  type DeviceState,
   type PublicJwk,
   type Schedule,
   type SetupAnswer,
@@ -116,10 +120,21 @@ export interface SimulatedDeviceOptions {
   /** The failed attempts with a code after which it closes set-up, counted in each opening, as
    *  the robot's `attempts` (When set-up is open): absent, it never closes set-up for them. */
   attempts?: number;
-  /** The cloud link's `reconnect_max`, in seconds: held by its home, it asks its server again
-   *  after a wait drawn between half of it and it (the cloud link 3.17, Held for its home).
-   *  Absent, it asks again only when set-up finishes. */
+  /** The cloud link's `reconnect_max`, in seconds, the longest wait between the device's attempts
+   *  to reach its server (the cloud link, Settings). After it signs a registration, and after an
+   *  attempt that its server refused or that did not reach it, it tries again after a wait drawn
+   *  up to it, as the robot's backoff once it has failed often, as it has before its server knows
+   *  it; held by its home, after one drawn between half of it and it (ai-robot
+   *  `adapters/websocket/cloud.py`, `_turn`, `_backoff` and `_long_wait`; the cloud link 3.17,
+   *  Held for its home). Absent, it does not wait: it asks once, as set-up finishes, the app having
+   *  relayed its registration, and not again. */
   reconnect_max?: number;
+  /** Seconds that its screen says that it connects, once set-up closes after a registration
+   *  signed in it, until its server accepts it: the robot's `bind_timeout`, longer than
+   *  `reconnect_max`, so that the screen does not say "held" to a person of its home before their
+   *  set-up has reached the server (ai-robot `modules/setup.py`, `_close` and `_show`, and
+   *  ADR-0037, decision 7). Absent, it never says so. */
+  bind_timeout?: number;
   /** Runs `act` in `seconds`, and gives what cancels it, for its waits to ask again:
    *  `setTimeout` by default. */
   schedule?: Schedule;
@@ -258,9 +273,21 @@ export class SimulatedDevice {
   /** The failed attempts after which it closes set-up, if any, and those since it opened. */
   private readonly attempts: number | undefined;
   private readonly reconnectMax: number | undefined;
+  private readonly bindTimeout: number | undefined;
   private readonly schedule: Schedule;
-  /** What cancels its wait to ask its server again, while its home holds it. */
+  /** What cancels its wait before its next attempt to reach its server, while it waits. */
   private cancelAsk: (() => void) | undefined;
+  /** Whether set-up opened by itself, as the device was not bound, with no one asking for it
+   * since: such set-up closes once the device learns that its home holds it, unless a session
+   * runs (ai-robot `modules/setup.py`, `Opened.UNBOUND`, and ADR-0038, decision 2). */
+  private byItself: boolean;
+  /** Whether it signed a registration since set-up opened. */
+  private registered = false;
+  /** What ends its screen's word that it connects, while it says so. */
+  private cancelConnecting: (() => void) | undefined;
+  /** What it keeps whatever its server says, which the updates of each of its sessions read and
+   * change: its owner's switch for its `privacy` class among its settings, and its state. */
+  private own: DeviceState = deviceState();
   /** The `jti` of the registration that it signed last, which each of its requests for a token
    * names (the cloud link 3.17), until it loses what it keeps. */
   private registration: string | null = null;
@@ -319,8 +346,10 @@ export class SimulatedDevice {
     this.updatesWith = options.updates;
     this.attempts = options.attempts;
     this.reconnectMax = options.reconnect_max;
+    this.bindTimeout = options.bind_timeout;
     this.schedule = options.schedule ?? afterSeconds;
     this.setUp = !this.bound;
+    this.byItself = !this.bound;
   }
 
   /** The identifier it made itself. */
@@ -343,8 +372,15 @@ export class SimulatedDevice {
     return this.setUp && this.running === null;
   }
 
+  /** Whether its screen says that it connects: set-up closed after a registration signed in it,
+   * and its server has not accepted it, for `bind_timeout` at most (ai-robot `modules/setup.py`,
+   * `_close` and `_show`). */
+  get connecting(): boolean {
+    return this.cancelConnecting !== undefined;
+  }
+
   /** Tells `watcher` each time what the device's screen shows may have changed: its code, set-up
-   * opened or closed, a session begun or ended. */
+   * opened or closed, a session begun or ended, its binding, and its word that it connects. */
   subscribe(watcher: () => void): () => void {
     this.watchers.add(watcher);
     return () => {
@@ -359,32 +395,59 @@ export class SimulatedDevice {
   /** The owner asks on the device to set it up: set-up opens, with a new code, which a device
    * bound reports in its session (the cloud link 3.16, Opening set-up). */
   openSetUp(): void {
-    if (this.opened()) this.reportSetUp();
+    if (this.opened(false)) this.reportSetUp();
   }
 
   /** The owner cancels set-up on the device, or its window ends: a device bound reports it. */
   closeSetUp(): void {
     const was = this.setUp;
-    this.setUp = false;
+    this.close();
     if (was) this.reportSetUp();
     this.changed();
   }
 
-  /** Set-up opens, with a new code, unless it is open already: whether it opened. Its failed
-   * attempts count from zero again. */
-  private opened(): boolean {
-    if (this.setUp) return false;
+  /** Set-up opens, with a new code, unless it is open already: whether it opened. `byItself`, it
+   * opens as the device is not bound; otherwise someone asks for it, which stands for set-up
+   * open already too, as the robot's `_open` keeps the reason that someone asked. Its failed
+   * attempts count from zero again, its registrations too, and its screen no longer says that it
+   * connects. */
+  private opened(byItself: boolean): boolean {
+    if (this.setUp) {
+      if (!byItself) this.byItself = false;
+      return false;
+    }
     this.setUp = true;
+    this.byItself = byItself;
     this.failures = 0;
+    this.registered = false;
+    this.stopConnecting();
     this.redraw();
     return true;
+  }
+
+  /** Set-up closes, if it is open. After a registration signed in it, the device's screen says
+   * that it connects until its server accepts it, or `bind_timeout` passes (ai-robot
+   * `modules/setup.py`, `_close`). */
+  private close(): void {
+    if (!this.setUp) return;
+    this.setUp = false;
+    if (!this.registered || this.bound || this.bindTimeout === undefined) return;
+    this.cancelConnecting = this.schedule(this.bindTimeout, () => {
+      this.cancelConnecting = undefined;
+      this.changed();
+    });
+  }
+
+  private stopConnecting(): void {
+    this.cancelConnecting?.();
+    this.cancelConnecting = undefined;
   }
 
   /** The cloud's `setup.open`, which the owner or a member asked from the app: set-up opens as
    * when the owner asks on the device, and stays as it is if it is open already, with its code;
    * the answer, a `device.changed`, carries it (the cloud link 3.16, Opening set-up). */
   private async openAsked(): Promise<SetupAnswer> {
-    this.opened();
+    this.opened(false);
     return { setup: { open: this.setUp } };
   }
 
@@ -520,34 +583,44 @@ export class SimulatedDevice {
     }
   }
 
-  /** Set-up is over. A device registered, or bound already, closes it; one registered then asks
-   * its server for a token, and is bound once the server accepts it, or held, if its home holds
-   * it. One that is neither offers set-up again (Requests and answers, `finish`). */
+  /** Set-up is over. A device registered, or bound already, closes it, as the robot does, which
+   * asks nothing of its server then (ai-robot `modules/setup.py`, `_after`): one registered asks
+   * at its next attempt, and is bound once the server accepts it, or held, if its home holds it.
+   * One bound already connects again at once, on the network that set-up may have given it, as
+   * the robot's link does within its first wait, a second at most. One that is neither offers
+   * set-up again (Requests and answers, `finish`). */
   private finish(): void {
     this.finished = true;
     if (this.server === null && !this.bound) {
       return;
     }
-    this.setUp = false;
-    this.ask();
+    this.close();
+    if (this.bound || this.reconnectMax === undefined) this.ask();
     this.changed();
   }
 
   /** It asks its server for a token, naming its registration, and says hello, if its network
-   * reaches the server; held by its home, it tries again in its band if not (the cloud link,
-   * Tokens from the server; 3.17, Held for its home). */
+   * reaches the server; it tries again after its wait if not (the cloud link, Tokens from the
+   * server; 3.17, Held for its home). */
   private ask(): void {
-    const server = this.server === null ? undefined : this.reach(this.server);
+    this.stopAsking();
+    if (this.server === null) return;
+    const server = this.reach(this.server);
     if (server !== undefined && this.current !== null) this.hello(server);
-    else if (this.held) this.askLater();
+    else this.askLater();
   }
 
   /** It connects to `server`, and says hello: with its updates, if it updates itself, and its
    * set-up, which it opens on request (the cloud link 3.16, Opening set-up). It follows the
    * answer. */
   private hello(server: DeviceServer): void {
-    // A session before this one ends, its updates with it: it says the software that it runs.
-    this.retire();
+    if (this.updater !== null) {
+      // Bound, it connects again with its updates as they are: its owner's choices, its Drop In
+      // setting and its installs, as the robot's modules keep them from one session to the next.
+      const answer = this.updater.connect();
+      if (answer === 'hello' || answer === 'update_required') this.accepted();
+      return;
+    }
     const { kind, model, software } = this.identity;
     const registration = this.registration ?? undefined;
     const isOpen = () => this.setUp;
@@ -572,6 +645,7 @@ export class SimulatedDevice {
       key: this.jwk(),
       registration,
       device: { kind, model, software },
+      state: this.own,
       onGone: () => {
         if (this.updater === updater) this.removed();
       },
@@ -587,13 +661,14 @@ export class SimulatedDevice {
     if (answer === 'hello' || answer === 'update_required') this.accepted();
   }
 
-  /** Its server accepts it: bound, and no longer held. Set-up open closes, unless a session runs,
-   * as on the robot once it is bound (ai-robot `modules/setup.py`, `_watch_binding`): a device
-   * bound already asks only as a session finishes. */
+  /** Its server accepts it: bound, and no longer held, and its screen no longer says that it
+   * connects. Set-up open closes, unless a session runs, as on the robot once it is bound
+   * (ai-robot `modules/setup.py`, `_watch_binding`). */
   private accepted(): void {
     this.bound = true;
     this.held = false;
     this.stopAsking();
+    this.stopConnecting();
     if (this.running === null) this.closeSetUp();
     this.changed();
   }
@@ -601,24 +676,32 @@ export class SimulatedDevice {
   /**
    * Its home holds it (`authorization_pending`): not bound, it serves no one, and its updates and
    * its Drop In setting go with its session, as its owner's choices do (ai-robot ADR-0037,
-   * decision 3). It asks again in its band. Set-up stays as it is: it learns of a hold in a
-   * session, at its registration, or since, in its band, and the robot closes only the set-up
-   * that it opened by itself before it learnt it, once no session runs (ADR-0038, decision 2).
+   * decision 3); what it keeps whatever its server says stays. As it learns of the hold, set-up
+   * that it opened by itself, as it was not bound, closes, unless a session runs or someone has
+   * asked for set-up since (ai-robot `modules/setup.py`, `_watch_binding`, and ADR-0038, decision
+   * 2): the robot hears of a change of its binding alone, so a hold that a later request finds
+   * again closes nothing. It asks again in its band.
    */
   private hold(): void {
+    const learnt = !this.held;
     this.retire();
     this.held = true;
+    if (learnt && this.byItself && this.running === null) this.closeSetUp();
     this.askLater();
     this.changed();
   }
 
-  /** The cloud revoked it, or knows it no more: not bound, nor held, and set-up opens by itself
-   * (PROV-3; ai-robot ADR-0037, decision 8). */
+  /** The cloud revoked it, knows it no more, or knows it not yet: not bound, nor held. One that
+   * was in a home, bound or held, opens set-up by itself (PROV-3; ai-robot ADR-0037, decision 8,
+   * and `modules/setup.py`, `_watch_binding`). It keeps its server and its registration, and asks
+   * again after its wait, as the robot's link goes on (ai-robot `modules/cloud.py`, `_bind`). */
   private removed(): void {
+    const inHome = this.bound || this.held;
     this.retire();
     this.bound = false;
     this.held = false;
-    this.openSetUp();
+    if (inHome && this.opened(true)) this.reportSetUp();
+    this.askLater();
     this.changed();
   }
 
@@ -632,14 +715,16 @@ export class SimulatedDevice {
     this.updater = null;
   }
 
-  /** It asks again after a wait drawn between half of `reconnect_max` and `reconnect_max`, anew
-   * each time, as the robot's link does (ai-robot `adapters/websocket/cloud.py`, `_long_wait`;
-   * the cloud link 3.17, Held for its home). */
+  /** It asks again after a wait drawn anew each time, as the robot's link does (ai-robot
+   * `adapters/websocket/cloud.py`, `_turn`): held by its home, between half of `reconnect_max` and
+   * `reconnect_max` (`_long_wait`; the cloud link 3.17, Held for its home); otherwise up to
+   * `reconnect_max` (`_backoff`). */
   private askLater(): void {
     this.stopAsking();
     const longest = this.reconnectMax;
     if (longest === undefined) return;
-    const wait = (longest / 2) * (1 + fraction(this.random));
+    const drawn = fraction(this.random);
+    const wait = this.held ? (longest / 2) * (1 + drawn) : longest * drawn;
     this.cancelAsk = this.schedule(wait, () => this.ask());
   }
 
@@ -653,7 +738,9 @@ export class SimulatedDevice {
    * Wi-Fi networks, its binding, with its server and its registration, and its settings. Its
    * identifier, its key and its software stay (ai-platform ADR-0032, Context; ai-robot ADR-0025).
    * It starts again: a session under way ends, its server sees its own close, and set-up opens by
-   * itself. Set up again from outside its home, it is held.
+   * itself. Set up again from outside its home, it is held. Of what it keeps whatever its server
+   * says, its settings go too, and it is idle as it starts again; it stays on its charger, or off
+   * it.
    */
   loseData(): void {
     this.running?.close();
@@ -669,11 +756,12 @@ export class SimulatedDevice {
     this.current = null;
     this.languages = [this.supported[0]];
     this.timeZone = this.zone;
+    this.own = { ...deviceState(), charging: this.own.charging };
     this.finished = false;
-    // It starts again with set-up open, a new code and no failed attempts, as when it is new.
-    this.setUp = true;
-    this.failures = 0;
-    this.redraw();
+    // It starts again with set-up open by itself, a new code, no failed attempts and no
+    // registration, as when it is new.
+    this.setUp = false;
+    this.opened(true);
   }
 
   /** The studio publishes a release above every one that the device's channel offers, and the
@@ -764,12 +852,15 @@ export class SimulatedDevice {
     const jti = base64url(this.random(JTI_BYTES));
     const registration = this.sign(request, jti);
     // Kept with its server, so that each of its requests for a token names it, until it signs
-    // another or loses what it keeps. It asks at once, as the robot does, before the app relays
-    // the registration: held until then, it asks again in its band (the cloud link 3.17, Held
-    // for its home; ai-robot `modules/cloud.py`, `_register`).
+    // another or loses what it keeps (the cloud link 3.17, Held for its home). As the robot's link
+    // takes them, it asks nothing at once: its next attempt comes after the wait under way, held
+    // by its home, or after one drawn now (ai-robot `modules/cloud.py`, `_register`, and
+    // `adapters/websocket/cloud.py`, `serve` and `_turn`). An attempt before the app relays the
+    // registration finds the server without it.
     this.server = request.server;
     this.registration = jti;
-    this.ask();
+    this.registered = true;
+    if (this.cancelAsk === undefined) this.askLater();
     return { type: 'registration', fields: { registration } };
   }
 

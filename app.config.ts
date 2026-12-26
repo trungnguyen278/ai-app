@@ -80,7 +80,10 @@ export interface Settings {
   session: { refresh_margin: number };
   queries: { retries: number; stale_time: number };
   offline_notice: { delay: number; back_online: number };
-  setup: { answer_timeout: number; simulated: { attempts: number; reconnect_max: number } };
+  setup: {
+    answer_timeout: number;
+    simulated: { attempts: number; reconnect_max: number; bind_timeout: number };
+  };
   devices: { update_poll: number; follow_after_request: number; follow_after_confirm: number };
   cloud: {
     address: string;
@@ -238,6 +241,16 @@ export function loadSettings(
     throw new Error(
       'configuration: /devices/follow_after_confirm must be more than ' +
         '/setup/simulated/reconnect_max, the longest that a simulated device held waits',
+    );
+  }
+  // A simulated device says that it connects after set-up for longer than it waits to ask its
+  // server again, or its screen could say that its home holds it before a set-up of that home has
+  // reached the server, as the robot's bind_timeout and reconnect_max (ai-robot ADR-0037,
+  // decision 7).
+  if (settings.setup.simulated.bind_timeout <= settings.setup.simulated.reconnect_max) {
+    throw new Error(
+      'configuration: /setup/simulated/bind_timeout must be more than ' +
+        '/setup/simulated/reconnect_max, the longest that a simulated device waits to ask again',
     );
   }
   // The app API's limit on the requests relayed to a device (Limits): a rate takes `limit` at
