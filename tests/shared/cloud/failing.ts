@@ -41,6 +41,7 @@ export function roleRequired(
 /** The reads a test fails, by the path they read. */
 export const READS = {
   account: /\/account$/,
+  sessions: /\/sessions$/,
   homes: /\/homes$/,
   members: /\/members$/,
   invitations: /\/invitations$/,

@@ -63,6 +63,10 @@ test('every catalog in locales/ is bundled, and English is one', () => {
   expect(files).toContain(SOURCE);
 });
 
+test.each(files)('%s has a name in the source, for the lists of languages', (tag) => {
+  expect(Object.keys(source)).toContain(`languages.${tag}`);
+});
+
 test.each(files)("%s follows the catalogs' schema", (tag) => {
   const validate = new Ajv2020({ allErrors: true }).compile(
     JSON.parse(readFileSync(SCHEMA, 'utf8')),

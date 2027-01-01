@@ -44,6 +44,12 @@ export async function signedIn(name = 'Linh', cloud = simulatedCloud()) {
   return { cloud, secrets, api };
 }
 
+/** The person `signedIn` signed in as `name` on `cloud` signs in on another phone too, `label`. */
+export async function signInElsewhere(name: string, cloud: SimulatedCloud, label?: string) {
+  const { idToken } = await freshSignIn(name, cloud);
+  await new SignInClient(cloud, runtimeSettings().cloud).exchange(idToken, { sessionLabel: label });
+}
+
 /**
  * A fresh sign-in of the person `signedIn` signed in as `name` on `cloud`, for what a phone left
  * unlocked must not be enough for, such as handing a home over or deleting it.

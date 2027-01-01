@@ -131,7 +131,11 @@ describe('a new home', () => {
     );
     expect(await screen.findByDisplayValue("Linh's home")).toBeOnTheScreen();
     expect(screen.getByText('Asia/Ho_Chi_Minh')).toBeOnTheScreen();
-    expect(screen.getByText('vi-VN, en-US')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        '\u2068Vietnamese\u2069 (\u2068vi-VN\u2069), \u2068English\u2069 (\u2068en-US\u2069)',
+      ),
+    ).toBeOnTheScreen();
   });
 
   test('needs a name', async () => {

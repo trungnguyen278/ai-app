@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { usePerson } from '@/src/account';
-import { usePlainText, useText } from '@/src/shared/catalog';
+import { useLanguageName, usePlainText, useText } from '@/src/shared/catalog';
 import { failureMessage, Refused } from '@/src/shared/cloud';
 import { Button, haptic, Notice, Screen, SPACE, Text, TextField } from '@/src/shared/design';
 import { refusedForStrays } from '@/src/shared/names';
@@ -22,6 +22,7 @@ export function CreateHomeScreen() {
   const text = useText();
   // The default name becomes the home's, so it carries no invisible marks.
   const plain = usePlainText();
+  const languageName = useLanguageName();
   const offline = useOffline();
   const person = usePerson();
   const create = useCreateHome();
@@ -85,7 +86,7 @@ export function CreateHomeScreen() {
       </View>
       <View style={styles.fact}>
         <Text variant="label">{text('homes.new.languages')}</Text>
-        <Text>{languages.join(', ')}</Text>
+        <Text>{languages.map(languageName).join(', ')}</Text>
         <Text variant="caption" ink="textMuted">
           {text('homes.new.from_phone')}
         </Text>
