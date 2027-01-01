@@ -3,3 +3,7 @@
 
 /** The account of the person signed in. */
 export const ACCOUNT = ['account'] as const;
+
+/** Where the person is signed in. Apart from the account's key, so that reading the one again
+ *  leaves the other. */
+export const SESSIONS = ['sessions'] as const;

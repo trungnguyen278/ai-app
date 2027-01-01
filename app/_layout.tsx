@@ -104,7 +104,9 @@ function Routes() {
         <Stack.Screen name="homes/[id]/drop-in/index" />
         <Stack.Screen name="homes/[id]/drop-in/call" />
         <Stack.Screen name="homes/[id]/drop-in/history" />
-        <Stack.Screen name="account" />
+        <Stack.Screen name="account/index" />
+        <Stack.Screen name="account/languages" />
+        <Stack.Screen name="account/sessions" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn} redirectTo="index">
         <Stack.Screen name="sign-in" />
@@ -118,6 +120,7 @@ function Routes() {
         <Stack.Screen name="studio/components" />
         <Stack.Screen name="studio/motion" />
         <Stack.Screen name="studio/devices" />
+        <Stack.Screen name="studio/phones" />
       </Stack.Protected>
     </Stack>
   );

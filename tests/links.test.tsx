@@ -148,7 +148,7 @@ test('a link to another page, while the app is open, opens that page', async () 
   await signIn();
   await screen.findByRole('header', { name: 'Welcome' });
   await receive(`${SCHEME}://account`);
-  expect(await screen.findByRole('header', { name: 'Minh' })).toBeOnTheScreen();
+  expect(await screen.findByTestId('account-name')).toHaveDisplayValue('Minh');
   expect(app.getPathname()).toBe('/account');
 });
 
@@ -158,7 +158,7 @@ test('a link to the sign-in, while signed in, leads to the home page', async () 
   await signIn();
   await screen.findByRole('header', { name: 'Welcome' });
   await receive(`${SCHEME}://account`);
-  await screen.findByRole('header', { name: 'Minh' });
+  await screen.findByTestId('account-name');
   await receive(`${SCHEME}://sign-in`);
   await waitFor(() => expect(app.getPathname()).toBe('/'));
   expect(await screen.findByRole('header', { name: 'Welcome' })).toBeOnTheScreen();

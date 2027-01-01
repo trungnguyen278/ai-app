@@ -56,6 +56,11 @@ function lookUp(wanted: string, tags: ReadonlyMap<string, string>): string | und
   return undefined;
 }
 
+/** The language of `available` that `wanted` is of, by RFC 4647's lookup: `pt` for `pt-BR`. */
+export function languageFor(wanted: string, available: readonly string[]): string | undefined {
+  return lookUp(wanted, byCase(available));
+}
+
 /** Whether `tag` is one that Intl takes: a phone's tag that is not makes no format fail. */
 function wellFormed(tag: string): boolean {
   try {

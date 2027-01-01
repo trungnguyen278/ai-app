@@ -125,8 +125,9 @@ describe('signing in', () => {
     await fireEvent.changeText(screen.getByTestId('sign-in-email'), email);
     expect(screen.getByTestId('sign-in-email')).toHaveDisplayValue(email);
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('header', { name: 'LinhAn' })).toBeOnTheScreen();
-    expect(screen.getByText('linh@example.com')).toBeOnTheScreen();
+    expect(await screen.findByTestId('account-name')).toHaveDisplayValue('LinhAn');
+    // The account's email, and the one of the way they signed in.
+    expect(screen.getAllByText('linh@example.com')).toHaveLength(2);
   });
 
   test('offline, Sign in is faint and the keyboard sends nothing; what was typed stays', async () => {
@@ -189,8 +190,8 @@ describe('the account', () => {
         <Status />
       </Account>,
     );
-    expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
-    expect(screen.getByText('linh@example.com')).toBeOnTheScreen();
+    expect(await screen.findByDisplayValue('Linh')).toBeOnTheScreen();
+    expect(screen.getAllByText('linh@example.com')).toHaveLength(2);
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     await status('signedOut');
     // Its refresh token, set apart for its revocation, goes once the cloud has ended it.
@@ -218,7 +219,7 @@ describe('the account', () => {
         <Status />
       </Account>,
     );
-    expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    expect(await screen.findByDisplayValue('Linh')).toBeOnTheScreen();
     const [client, { session, signIn }] = seen.mock.calls[0];
     const home = { name: 'Nhà Linh', time_zone: 'Asia/Ho_Chi_Minh', languages: ['vi'] };
     expect(await client.createHome(home).catch((error) => error)).toBeInstanceOf(Unavailable);
@@ -245,7 +246,7 @@ describe('the account', () => {
         <Status />
       </Account>,
     );
-    expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    expect(await screen.findByDisplayValue('Linh')).toBeOnTheScreen();
     const waits = seen.mock.calls[0][0];
     waits.hold('robot', 'openSetup', { seconds: 60, until: Date.now() + 60_000 });
     expect(waits.on('robot', 'openSetup')).toBeDefined();
@@ -285,7 +286,7 @@ describe('the account', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
     silent = false;
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    expect(await screen.findByDisplayValue('Linh')).toBeOnTheScreen();
     expect(screen.queryByText(OUTDATED)).toBeNull();
   });
 
@@ -298,22 +299,22 @@ describe('the account', () => {
         <AccountScreen />
       </Account>,
     );
-    await screen.findByRole('header', { name: 'Linh' });
+    await screen.findByDisplayValue('Linh');
     down.add('account');
     await readAgain(queries);
     // News of a read the person did not ask for: a status, which waits for the reader.
     expect(screen.getByRole('status', { name: OUTDATED })).toBeOnTheScreen();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(CANNOT_SERVE)).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Linh' })).toBeOnTheScreen();
-    expect(screen.getByText('linh@example.com')).toBeOnTheScreen();
+    expect(screen.getByDisplayValue('Linh')).toBeOnTheScreen();
+    expect(screen.getAllByText('linh@example.com')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     down.clear();
     const before = reads('account');
     await fireEvent.press(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByText(OUTDATED)).toBeNull());
     expect(reads('account')).toBe(before + 1);
-    expect(screen.getByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+    expect(screen.getByDisplayValue('Linh')).toBeOnTheScreen();
   });
 });
 

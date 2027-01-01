@@ -43,6 +43,7 @@ export function StudioScreen() {
         <LinkRow href="/studio/components" label={text('studio.components')} />
         <LinkRow href="/studio/motion" label={text('studio.motion')} />
         <LinkRow href="/studio/devices" label={text('studio.devices')} />
+        <LinkRow href="/studio/phones" label={text('studio.phones')} />
       </Section>
     </Screen>
   );

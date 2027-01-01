@@ -56,7 +56,7 @@ test('signed in, the homes; signed out from the account, signing in again', asyn
   // The header's account button is native, which Jest does not draw: AccountButton's own test
   // presses it.
   await act(() => router.push('/account'));
-  expect(await screen.findByRole('header', { name: 'Linh' })).toBeOnTheScreen();
+  expect(await screen.findByDisplayValue('Linh')).toBeOnTheScreen();
   expect(screen).toHavePathname('/account');
   await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
   expect(await screen.findByRole('header', { name: 'Sign in' })).toBeOnTheScreen();
@@ -205,6 +205,7 @@ test('the studio has its pages', () => {
     '/studio/devices',
     '/studio/layout',
     '/studio/motion',
+    '/studio/phones',
     '/studio/type',
   ]);
 });
